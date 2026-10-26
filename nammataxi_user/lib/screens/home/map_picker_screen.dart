@@ -1,45 +1,54 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:geocoding/geocoding.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:latlong2/latlong.dart' as ll;
 import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/services/location_service.dart';
-import '../../models/location_item.dart';
 import '../../providers/ride_provider.dart';
 
 class MapPickerScreen extends StatefulWidget {
   final String? initialAddress;
-  final LatLng? initialLatLng;
+  final dynamic initialLatLng;
+  final bool isPickup;
 
   const MapPickerScreen({
     super.key,
     this.initialAddress,
     this.initialLatLng,
+    this.isPickup = false,
   });
 
   @override
   State<MapPickerScreen> createState() => _MapPickerScreenState();
 }
 
-class _MapPickerScreenState extends State<MapPickerScreen>
-    with SingleTickerProviderStateMixin {
-  GoogleMapController? _mapController;
-  late LatLng _cameraTarget;
+class _MapPickerScreenState extends State<MapPickerScreen> {
+  final MapController _mapController = MapController();
+  late ll.LatLng _cameraTarget;
   bool _isDragging = false;
   bool _isResolvingAddress = false;
-  String _pinnedAddress = 'Selecting drop point...';
-  String _pinnedArea = 'Drag map to pin exact destination';
+  String _pinnedAddress = 'Selecting location on map...';
+  String _pinnedArea = 'Drag map to pin exact location';
+  Timer? _debounceTimer;
 
   // Default coordinates (Chennai center: Anna Salai / Vadapalani)
-  static const LatLng _defaultLocation = LatLng(13.0500, 80.2120);
+  static const ll.LatLng _defaultLocation = ll.LatLng(13.0500, 80.2120);
 
   @override
   void initState() {
     super.initState();
-    _cameraTarget = widget.initialLatLng ?? _defaultLocation;
+    _cameraTarget = _parseLatLng(widget.initialLatLng) ?? _defaultLocation;
+    _pinnedAddress = widget.isPickup
+        ? 'Selecting pickup point...'
+        : 'Selecting drop point...';
+    _pinnedArea = widget.isPickup
+        ? 'Drag map to pin exact pickup location'
+        : 'Drag map to pin exact destination';
+
     if (widget.initialAddress != null && widget.initialAddress!.isNotEmpty) {
       _pinnedAddress = widget.initialAddress!;
     }
@@ -47,23 +56,39 @@ class _MapPickerScreenState extends State<MapPickerScreen>
     _resolveCurrentOrInitialPosition();
   }
 
+  @override
+  void dispose() {
+    _debounceTimer?.cancel();
+    super.dispose();
+  }
+
+  ll.LatLng? _parseLatLng(dynamic value) {
+    if (value == null) return null;
+    try {
+      final lat = (value.latitude as num).toDouble();
+      final lng = (value.longitude as num).toDouble();
+      return ll.LatLng(lat, lng);
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> _resolveCurrentOrInitialPosition() async {
     try {
       final pos = await Geolocator.getLastKnownPosition();
       if (pos != null && widget.initialLatLng == null) {
+        final userTarget = ll.LatLng(pos.latitude, pos.longitude);
         setState(() {
-          _cameraTarget = LatLng(pos.latitude, pos.longitude);
+          _cameraTarget = userTarget;
         });
-        _mapController?.animateCamera(
-          CameraUpdate.newLatLngZoom(_cameraTarget, 16),
-        );
+        _mapController.move(_cameraTarget, 16.5);
       }
     } catch (_) {}
 
     _reverseGeocodeTarget(_cameraTarget);
   }
 
-  Future<void> _reverseGeocodeTarget(LatLng target) async {
+  Future<void> _reverseGeocodeTarget(ll.LatLng target) async {
     setState(() {
       _isResolvingAddress = true;
     });
@@ -101,7 +126,9 @@ class _MapPickerScreenState extends State<MapPickerScreen>
         if (mounted) {
           setState(() {
             _pinnedAddress = fullAddress;
-            _pinnedArea = '${p.subLocality ?? p.locality ?? ''} ${p.postalCode ?? ''}'.trim();
+            _pinnedArea =
+                '${p.subLocality ?? p.locality ?? ''} ${p.postalCode ?? ''}'
+                    .trim();
             if (_pinnedArea.isEmpty) _pinnedArea = 'Tamil Nadu, India';
             _isResolvingAddress = false;
           });
@@ -110,7 +137,7 @@ class _MapPickerScreenState extends State<MapPickerScreen>
       }
     } catch (_) {}
 
-    // Web Nominatim reverse lookup fallback
+    // Fallback using nominatim if native geocoding doesn't return
     try {
       final webAddress = await LocationService.reverseGeocodeNominatim(
         target.latitude,
@@ -126,12 +153,11 @@ class _MapPickerScreenState extends State<MapPickerScreen>
       }
     } catch (_) {}
 
-    // Fallback coordinates display if reverse geocoding is unavailable
     if (mounted) {
       setState(() {
         _pinnedAddress =
             'Pinned Location (${target.latitude.toStringAsFixed(4)}, ${target.longitude.toStringAsFixed(4)})';
-        _pinnedArea = 'Custom drop location on map';
+        _pinnedArea = 'Selected location on map';
         _isResolvingAddress = false;
       });
     }
@@ -145,10 +171,12 @@ class _MapPickerScreenState extends State<MapPickerScreen>
           timeLimit: Duration(seconds: 5),
         ),
       );
-      final latLng = LatLng(pos.latitude, pos.longitude);
-      _mapController?.animateCamera(
-        CameraUpdate.newLatLngZoom(latLng, 16.5),
-      );
+      final latLng = ll.LatLng(pos.latitude, pos.longitude);
+      setState(() {
+        _cameraTarget = latLng;
+      });
+      _mapController.move(latLng, 16.5);
+      _reverseGeocodeTarget(latLng);
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -161,132 +189,18 @@ class _MapPickerScreenState extends State<MapPickerScreen>
     }
   }
 
-  void _showQuickSearchModal() {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) {
-        final searchCtrl = TextEditingController();
-        String query = '';
-        final items = LocationItem.dummyLocations;
+  void _zoomIn() {
+    final currentZoom = _mapController.camera.zoom;
+    if (currentZoom < 19) {
+      _mapController.move(_cameraTarget, currentZoom + 1);
+    }
+  }
 
-        return StatefulBuilder(
-          builder: (modalCtx, setModalState) {
-            final filtered = items.where((it) {
-              if (query.trim().isEmpty) return true;
-              return it.title.toLowerCase().contains(query.toLowerCase()) ||
-                  it.subtitle.toLowerCase().contains(query.toLowerCase());
-            }).toList();
-
-            return Padding(
-              padding: EdgeInsets.only(
-                bottom: MediaQuery.of(modalCtx).viewInsets.bottom,
-              ),
-              child: Material(
-                color: AppColors.white,
-                borderRadius:
-                    const BorderRadius.vertical(top: Radius.circular(24)),
-                clipBehavior: Clip.antiAlias,
-                child: Container(
-                  height: MediaQuery.of(modalCtx).size.height * 0.6,
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Center(
-                        child: Container(
-                          width: 44,
-                          height: 4,
-                          decoration: BoxDecoration(
-                            color: AppColors.border,
-                            borderRadius: BorderRadius.circular(2),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      Text(
-                        'Search on Map',
-                        style: GoogleFonts.poppins(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: searchCtrl,
-                        autofocus: true,
-                        decoration: InputDecoration(
-                          prefixIcon: const Icon(
-                            Icons.search_rounded,
-                            color: AppColors.primaryRed,
-                          ),
-                          hintText: 'Search landmark to jump on map...',
-                          hintStyle: GoogleFonts.inter(fontSize: 13),
-                          filled: true,
-                          fillColor: AppColors.background,
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(14),
-                            borderSide:
-                                const BorderSide(color: AppColors.border),
-                          ),
-                        ),
-                        onChanged: (v) => setModalState(() => query = v),
-                      ),
-                      const SizedBox(height: 12),
-                      Expanded(
-                        child: ListView.separated(
-                          itemCount: filtered.length,
-                          separatorBuilder: (_, __) =>
-                              const Divider(height: 1),
-                          itemBuilder: (context, index) {
-                            final item = filtered[index];
-                            return ListTile(
-                              leading: const Icon(
-                                Icons.place_rounded,
-                                color: AppColors.primaryYellow,
-                              ),
-                              title: Text(
-                                item.title,
-                                style: GoogleFonts.poppins(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              subtitle: Text(
-                                item.subtitle,
-                                style: GoogleFonts.inter(fontSize: 12),
-                              ),
-                              onTap: () {
-                                Navigator.pop(ctx);
-                                setState(() {
-                                  _pinnedAddress = item.subtitle;
-                                  _pinnedArea = item.title;
-                                });
-                                // Animate map slightly to represent the selected place
-                                _mapController?.animateCamera(
-                                  CameraUpdate.newCameraPosition(
-                                    CameraPosition(
-                                      target: _cameraTarget,
-                                      zoom: 16,
-                                    ),
-                                  ),
-                                );
-                              },
-                            );
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            );
-          },
-        );
-      },
-    );
+  void _zoomOut() {
+    final currentZoom = _mapController.camera.zoom;
+    if (currentZoom > 4) {
+      _mapController.move(_cameraTarget, currentZoom - 1);
+    }
   }
 
   @override
@@ -295,34 +209,42 @@ class _MapPickerScreenState extends State<MapPickerScreen>
       backgroundColor: AppColors.background,
       body: Stack(
         children: [
-          // 1. Interactive Google Map View
-          GoogleMap(
-            initialCameraPosition: CameraPosition(
-              target: _cameraTarget,
-              zoom: 15.5,
+          // 1. Google Maps Raster Tiles via flutter_map (No API Key Authorization Failure!)
+          FlutterMap(
+            mapController: _mapController,
+            options: MapOptions(
+              initialCenter: _cameraTarget,
+              initialZoom: 16.0,
+              minZoom: 4.0,
+              maxZoom: 19.5,
+              onPositionChanged: (camera, hasGesture) {
+                if (hasGesture) {
+                  _cameraTarget = camera.center;
+                  if (!_isDragging) {
+                    setState(() {
+                      _isDragging = true;
+                    });
+                  }
+                  _debounceTimer?.cancel();
+                  _debounceTimer = Timer(const Duration(milliseconds: 500), () {
+                    if (mounted) {
+                      setState(() {
+                        _isDragging = false;
+                      });
+                      _reverseGeocodeTarget(_cameraTarget);
+                    }
+                  });
+                }
+              },
             ),
-            onMapCreated: (controller) {
-              _mapController = controller;
-            },
-            onCameraMoveStarted: () {
-              setState(() {
-                _isDragging = true;
-              });
-            },
-            onCameraMove: (position) {
-              _cameraTarget = position.target;
-            },
-            onCameraIdle: () {
-              setState(() {
-                _isDragging = false;
-              });
-              _reverseGeocodeTarget(_cameraTarget);
-            },
-            myLocationEnabled: true,
-            myLocationButtonEnabled: false,
-            zoomControlsEnabled: false,
-            compassEnabled: true,
-            mapToolbarEnabled: false,
+            children: [
+              TileLayer(
+                urlTemplate:
+                    'https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}',
+                userAgentPackageName: 'com.example.nammataxi_user',
+                maxZoom: 20,
+              ),
+            ],
           ),
 
           // 2. Fixed Center Pin with Elevation & Tooltip
@@ -338,7 +260,7 @@ class _MapPickerScreenState extends State<MapPickerScreen>
                     opacity: _isDragging ? 0.0 : 1.0,
                     child: Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
+                        horizontal: 14,
                         vertical: 6,
                       ),
                       decoration: BoxDecoration(
@@ -353,7 +275,9 @@ class _MapPickerScreenState extends State<MapPickerScreen>
                         ],
                       ),
                       child: Text(
-                        'Set drop location here',
+                        widget.isPickup
+                            ? 'Set pickup location here'
+                            : 'Set drop location here',
                         style: GoogleFonts.inter(
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
@@ -365,7 +289,7 @@ class _MapPickerScreenState extends State<MapPickerScreen>
 
                   const SizedBox(height: 6),
 
-                  // Pin Icon with dynamic lift animation
+                  // Pin Icon with dynamic lift animation when dragging
                   AnimatedContainer(
                     duration: const Duration(milliseconds: 150),
                     transform: Matrix4.translationValues(
@@ -384,7 +308,8 @@ class _MapPickerScreenState extends State<MapPickerScreen>
                             width: _isDragging ? 18 : 12,
                             height: 6,
                             decoration: BoxDecoration(
-                              color: Colors.black.withOpacity(_isDragging ? 0.15 : 0.35),
+                              color: Colors.black
+                                  .withOpacity(_isDragging ? 0.15 : 0.35),
                               borderRadius: BorderRadius.circular(10),
                             ),
                           ),
@@ -398,7 +323,9 @@ class _MapPickerScreenState extends State<MapPickerScreen>
                               width: 44,
                               height: 44,
                               decoration: BoxDecoration(
-                                color: AppColors.primaryRed,
+                                color: widget.isPickup
+                                    ? AppColors.success
+                                    : AppColors.primaryRed,
                                 shape: BoxShape.circle,
                                 border: Border.all(
                                   color: AppColors.white,
@@ -423,7 +350,9 @@ class _MapPickerScreenState extends State<MapPickerScreen>
                             Container(
                               width: 3,
                               height: 12,
-                              color: AppColors.primaryRed,
+                              color: widget.isPickup
+                                  ? AppColors.success
+                                  : AppColors.primaryRed,
                             ),
                           ],
                         ),
@@ -435,15 +364,17 @@ class _MapPickerScreenState extends State<MapPickerScreen>
             ),
           ),
 
-          // 3. Top Floating Navigation Bar
+          // 3. Top Floating Navigation Bar (Clean: Search bar removed as requested!)
           Positioned(
             top: 0,
             left: 0,
             right: 0,
             child: SafeArea(
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                 child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     // Back button
                     Material(
@@ -465,67 +396,118 @@ class _MapPickerScreenState extends State<MapPickerScreen>
                       ),
                     ),
 
-                    const SizedBox(width: 12),
-
-                    // Search Pill
-                    Expanded(
-                      child: Material(
+                    // Clean Status Pill (Indicates Mode: Pickup / Drop)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
                         color: AppColors.white,
                         borderRadius: BorderRadius.circular(24),
-                        elevation: 4,
-                        shadowColor: Colors.black26,
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(24),
-                          onTap: _showQuickSearchModal,
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 12,
-                            ),
-                            child: Row(
-                              children: [
-                                const Icon(
-                                  Icons.search_rounded,
-                                  size: 20,
-                                  color: AppColors.primaryRed,
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Text(
-                                    'Search destination...',
-                                    style: GoogleFonts.inter(
-                                      fontSize: 13,
-                                      color: AppColors.textMuted,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                ),
-                              ],
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withOpacity(0.1),
+                            blurRadius: 10,
+                            offset: const Offset(0, 3),
+                          ),
+                        ],
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 10,
+                            height: 10,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: widget.isPickup
+                                  ? AppColors.success
+                                  : AppColors.primaryRed,
                             ),
                           ),
-                        ),
+                          const SizedBox(width: 8),
+                          Text(
+                            widget.isPickup
+                                ? 'Pin Pickup Location'
+                                : 'Pin Drop Destination',
+                            style: GoogleFonts.poppins(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
+
+                    const SizedBox(width: 44), // Balances the back button
                   ],
                 ),
               ),
             ),
           ),
 
-          // 4. Floating "Locate Me" GPS Button
+          // 4. Floating Map Controls (Locate Me + Zoom +/-)
           Positioned(
             right: 16,
-            bottom: 215,
-            child: FloatingActionButton(
-              heroTag: 'map_locate_me_fab',
-              backgroundColor: AppColors.white,
-              foregroundColor: AppColors.secondaryRed,
-              elevation: 4,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-              ),
-              onPressed: _animateToUserLocation,
-              child: const Icon(Icons.my_location_rounded, size: 24),
+            bottom: 230,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // Zoom In
+                Material(
+                  color: AppColors.white,
+                  shape: const CircleBorder(),
+                  elevation: 3,
+                  shadowColor: Colors.black26,
+                  child: InkWell(
+                    customBorder: const CircleBorder(),
+                    onTap: _zoomIn,
+                    child: const Padding(
+                      padding: EdgeInsets.all(10),
+                      child: Icon(
+                        Icons.add_rounded,
+                        size: 22,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                // Zoom Out
+                Material(
+                  color: AppColors.white,
+                  shape: const CircleBorder(),
+                  elevation: 3,
+                  shadowColor: Colors.black26,
+                  child: InkWell(
+                    customBorder: const CircleBorder(),
+                    onTap: _zoomOut,
+                    child: const Padding(
+                      padding: EdgeInsets.all(10),
+                      child: Icon(
+                        Icons.remove_rounded,
+                        size: 22,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                // GPS Locate Me Button
+                FloatingActionButton(
+                  heroTag: 'map_locate_me_fab',
+                  backgroundColor: AppColors.white,
+                  foregroundColor: AppColors.primaryRed,
+                  elevation: 4,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  onPressed: _animateToUserLocation,
+                  child: const Icon(Icons.my_location_rounded, size: 24),
+                ),
+              ],
             ),
           ),
 
@@ -553,7 +535,7 @@ class _MapPickerScreenState extends State<MapPickerScreen>
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Pull Indicator
+                    // Pull Handle Indicator
                     Center(
                       child: Container(
                         width: 40,
@@ -574,12 +556,16 @@ class _MapPickerScreenState extends State<MapPickerScreen>
                         Container(
                           padding: const EdgeInsets.all(10),
                           decoration: BoxDecoration(
-                            color: AppColors.yellowLight,
+                            color: widget.isPickup
+                                ? AppColors.success.withOpacity(0.12)
+                                : AppColors.yellowLight,
                             borderRadius: BorderRadius.circular(12),
                           ),
-                          child: const Icon(
+                          child: Icon(
                             Icons.place_rounded,
-                            color: AppColors.secondaryRed,
+                            color: widget.isPickup
+                                ? AppColors.success
+                                : AppColors.secondaryRed,
                             size: 24,
                           ),
                         ),
@@ -589,7 +575,9 @@ class _MapPickerScreenState extends State<MapPickerScreen>
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'Drop Point Selected',
+                                widget.isPickup
+                                    ? 'Pickup Point Selected'
+                                    : 'Drop Point Selected',
                                 style: GoogleFonts.inter(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w700,
@@ -605,7 +593,8 @@ class _MapPickerScreenState extends State<MapPickerScreen>
                                       height: 12,
                                       child: CircularProgressIndicator(
                                         strokeWidth: 2,
-                                        valueColor: AlwaysStoppedAnimation<Color>(
+                                        valueColor:
+                                            AlwaysStoppedAnimation<Color>(
                                           AppColors.primaryRed,
                                         ),
                                       ),
@@ -650,13 +639,15 @@ class _MapPickerScreenState extends State<MapPickerScreen>
 
                     const SizedBox(height: 18),
 
-                    // Confirm Drop Location Button
+                    // Confirm Location Button
                     SizedBox(
                       width: double.infinity,
                       height: 52,
                       child: ElevatedButton(
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.primaryYellow,
+                          backgroundColor: widget.isPickup
+                              ? AppColors.primaryYellow
+                              : AppColors.primaryYellow,
                           foregroundColor: Colors.black,
                           elevation: 2,
                           shape: RoundedRectangleBorder(
@@ -669,7 +660,11 @@ class _MapPickerScreenState extends State<MapPickerScreen>
                                 final rideProvider =
                                     Provider.of<RideProvider>(context,
                                         listen: false);
-                                rideProvider.setDrop(_pinnedAddress);
+                                if (widget.isPickup) {
+                                  rideProvider.setPickup(_pinnedAddress);
+                                } else {
+                                  rideProvider.setDrop(_pinnedAddress);
+                                }
                                 Navigator.pop(context, _pinnedAddress);
                               },
                         child: Row(
@@ -678,7 +673,9 @@ class _MapPickerScreenState extends State<MapPickerScreen>
                             const Icon(Icons.check_circle_rounded, size: 20),
                             const SizedBox(width: 8),
                             Text(
-                              'Confirm Drop Location',
+                              widget.isPickup
+                                  ? 'Confirm Pickup Location'
+                                  : 'Confirm Drop Location',
                               style: GoogleFonts.poppins(
                                 fontSize: 16,
                                 fontWeight: FontWeight.w700,

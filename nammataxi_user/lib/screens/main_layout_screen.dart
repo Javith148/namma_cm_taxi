@@ -6,7 +6,7 @@ import '../providers/navigation_provider.dart';
 import 'activity/activity_screen.dart';
 import 'home/home_screen.dart';
 import 'profile/profile_screen.dart';
-import 'wallet/wallet_screen.dart';
+import 'support/support_screen.dart';
 
 class MainLayoutScreen extends StatelessWidget {
   const MainLayoutScreen({super.key});
@@ -14,7 +14,7 @@ class MainLayoutScreen extends StatelessWidget {
   static const List<Widget> _screens = [
     HomeScreen(),
     ActivityScreen(),
-    WalletScreen(),
+    SupportScreen(),
     ProfileScreen(),
   ];
 
@@ -73,14 +73,14 @@ class MainLayoutScreen extends StatelessWidget {
             ),
             NavigationDestination(
               icon: const Icon(
-                Icons.account_balance_wallet_outlined,
+                Icons.support_agent_outlined,
                 color: AppColors.textSecondary,
               ),
               selectedIcon: const Icon(
-                Icons.account_balance_wallet_rounded,
+                Icons.support_agent_rounded,
                 color: AppColors.primaryRed,
               ),
-              label: 'Wallet',
+              label: 'Support',
             ),
             NavigationDestination(
               icon: const Icon(

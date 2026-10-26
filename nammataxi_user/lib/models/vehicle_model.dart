@@ -25,9 +25,9 @@ class VehicleModel {
 
   static List<VehicleModel> get dummyVehicles => [
     const VehicleModel(
-      id: 'namma_auto',
-      name: 'Namma Auto',
-      tag: 'Popular',
+      id: 'auto',
+      name: 'Auto',
+      tag: 'Affordable',
       capacity: '3 seats',
       basePrice: 55.0,
       etaMinutes: 2,
@@ -36,8 +36,8 @@ class VehicleModel {
       isPopular: true,
     ),
     const VehicleModel(
-      id: 'bike_taxi',
-      name: 'Namma Bike',
+      id: 'bike',
+      name: 'Bike',
       tag: 'Fastest',
       capacity: '1 seat',
       basePrice: 29.0,
@@ -75,6 +75,17 @@ class VehicleModel {
       etaMinutes: 7,
       icon: Icons.airport_shuttle,
       description: 'Extra luggage and legroom for group outings',
+    ),
+    const VehicleModel(
+      id: 'car_rental',
+      name: 'Car Rental',
+      tag: 'Hourly / Multi-stop',
+      capacity: 'Flexible',
+      basePrice: 350.0,
+      etaMinutes: 5,
+      icon: Icons.car_rental_rounded,
+      description: 'Keep the cab for hours with multiple stops & waiting',
+      isPopular: true,
     ),
   ];
 }

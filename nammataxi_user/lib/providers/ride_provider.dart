@@ -9,6 +9,14 @@ class RideProvider with ChangeNotifier {
   String _pickupLocation = '100 Feet Road, Vadapalani, Chennai';
   String _dropLocation = 'Express Avenue Mall, Royapettah';
   
+  double? _pickupLat = 13.0524;
+  double? _pickupLng = 80.2120;
+  double? _dropLat = 13.0587;
+  double? _dropLng = 80.2641;
+  double? _currentLat = 13.0524;
+  double? _currentLng = 80.2120;
+  String _currentCity = 'Chennai';
+  
   late VehicleModel _selectedVehicle;
   final List<VehicleModel> _vehicles = VehicleModel.dummyVehicles;
   
@@ -33,8 +41,21 @@ class RideProvider with ChangeNotifier {
   String get selectedCategory => _selectedCategory;
   String get pickupLocation => _pickupLocation;
   String get dropLocation => _dropLocation;
-  VehicleModel get selectedVehicle => _selectedVehicle;
-  List<VehicleModel> get vehicles => _vehicles;
+  double? get pickupLat => _pickupLat;
+  double? get pickupLng => _pickupLng;
+  double? get dropLat => _dropLat;
+  double? get dropLng => _dropLng;
+  double? get currentLat => _currentLat;
+  double? get currentLng => _currentLng;
+  String get currentCity => _currentCity;
+  VehicleModel get selectedVehicle {
+    final all = vehicles;
+    return all.firstWhere(
+      (v) => v.id == _selectedVehicle.id,
+      orElse: () => all.first,
+    );
+  }
+  List<VehicleModel> get vehicles => VehicleModel.dummyVehicles;
   String get paymentMethod => _paymentMethod;
   BookingState get bookingState => _bookingState;
   bool get isLocationPermissionGranted => _isLocationPermissionGranted;
@@ -47,6 +68,22 @@ class RideProvider with ChangeNotifier {
 
   void setDetectingLocation(bool detecting) {
     _isDetectingLocation = detecting;
+    notifyListeners();
+  }
+
+  void setCurrentCity(String city) {
+    if (city.trim().isNotEmpty) {
+      _currentCity = city.trim();
+      notifyListeners();
+    }
+  }
+
+  void setCurrentCoordinates(double lat, double lng, {String? city}) {
+    _currentLat = lat;
+    _currentLng = lng;
+    if (city != null && city.trim().isNotEmpty) {
+      _currentCity = city.trim();
+    }
     notifyListeners();
   }
   
@@ -67,13 +104,21 @@ class RideProvider with ChangeNotifier {
     notifyListeners();
   }
 
-  void setPickup(String location) {
+  void setPickup(String location, {double? lat, double? lng}) {
     _pickupLocation = location;
+    if (lat != null && lng != null) {
+      _pickupLat = lat;
+      _pickupLng = lng;
+    }
     notifyListeners();
   }
 
-  void setDrop(String location) {
+  void setDrop(String location, {double? lat, double? lng}) {
     _dropLocation = location;
+    if (lat != null && lng != null) {
+      _dropLat = lat;
+      _dropLng = lng;
+    }
     notifyListeners();
   }
 

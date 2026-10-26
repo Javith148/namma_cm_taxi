@@ -3,6 +3,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
 import '../../providers/auth_provider.dart';
+import '../../providers/navigation_provider.dart';
 import '../auth/login_screen.dart';
 
 class ProfileScreen extends StatelessWidget {
@@ -274,7 +275,10 @@ class ProfileScreen extends StatelessWidget {
                     icon: Icons.support_agent_rounded,
                     title: 'Help & 24/7 Support',
                     subtitle: 'FAQs, lost items, ride disputes',
-                    onTap: () {},
+                    onTap: () {
+                      Provider.of<NavigationProvider>(context, listen: false)
+                          .setIndex(2);
+                    },
                   ),
                   const Divider(height: 1),
                   _buildProfileTile(
