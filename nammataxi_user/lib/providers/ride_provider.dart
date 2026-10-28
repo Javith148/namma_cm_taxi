@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../models/vehicle_model.dart';
 
@@ -32,6 +33,7 @@ class RideProvider with ChangeNotifier {
   int _driverEta = 3;
   bool _isLocationPermissionGranted = false;
   bool _isDetectingLocation = false;
+  String _driverPhone = '+919840123456';
 
   RideProvider() {
     _selectedVehicle = _vehicles.first;
@@ -61,6 +63,85 @@ class RideProvider with ChangeNotifier {
   bool get isLocationPermissionGranted => _isLocationPermissionGranted;
   bool get isDetectingLocation => _isDetectingLocation;
 
+  // Calculates real trip distance between pickup point and drop destination
+  double get tripDistanceKm {
+    if (_pickupLat == null || _pickupLng == null || _dropLat == null || _dropLng == null) {
+      return 3.8; // Default initial distance (< 4km)
+    }
+    const double r = 6371.0;
+    final double dLat = (_dropLat! - _pickupLat!) * math.pi / 180.0;
+    final double dLon = (_dropLng! - _pickupLng!) * math.pi / 180.0;
+    final double a = math.sin(dLat / 2) * math.sin(dLat / 2) +
+        math.cos(_pickupLat! * math.pi / 180.0) *
+            math.cos(_dropLat! * math.pi / 180.0) *
+            math.sin(dLon / 2) *
+            math.sin(dLon / 2);
+    final double c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a));
+    // Road driving factor in city (approx 1.25x crow displacement)
+    final double dist = (r * c) * 1.25;
+    return dist < 0.5 ? 0.5 : double.parse(dist.toStringAsFixed(1));
+  }
+
+  int _rentalDays = 1;
+  int get rentalDays => _rentalDays;
+
+  void setRentalDays(int days) {
+    _rentalDays = days.clamp(1, 30);
+    notifyListeners();
+  }
+
+  // Exact custom pricing calculation:
+  // Base <= 4 km:
+  // - Bike: ₹25
+  // - Auto: ₹35
+  // - Cab: ₹50 (Sedan: ₹65, SUV: ₹80)
+  //
+  // Beyond 4 km (for every 100 meters):
+  // - Bike: ₹1.0 per 100m
+  // - Auto: ₹1.5 per 100m
+  // - Cab: ₹3.0 per 100m (Sedan: ₹3.5, SUV: ₹4.0)
+  //
+  // Car Rental:
+  // - ₹1,000 (1k) per day
+  double calculateFareForVehicle(String vehicleId) {
+    if (vehicleId == 'car_rental') {
+      return (_rentalDays * 1000.0);
+    }
+
+    final double dist = tripDistanceKm;
+    final isAuto = vehicleId == 'auto' || vehicleId.contains('auto');
+    final isBike = vehicleId == 'bike' || vehicleId.contains('bike');
+
+    if (isBike) {
+      if (dist <= 4.0) return 25.0;
+      final double extraDistanceKm = dist - 4.0;
+      final double extraHundreds = extraDistanceKm * 10.0;
+      return (25.0 + extraHundreds * 1.0).roundToDouble();
+    } else if (isAuto) {
+      if (dist <= 4.0) return 35.0;
+      final double extraDistanceKm = dist - 4.0;
+      final double extraHundreds = extraDistanceKm * 10.0;
+      return (35.0 + extraHundreds * 1.5).roundToDouble();
+    } else {
+      double base = 50.0;
+      double perHundred = 3.0;
+      if (vehicleId == 'prime_sedan') {
+        base = 65.0;
+        perHundred = 3.5;
+      } else if (vehicleId == 'suv_xl') {
+        base = 80.0;
+        perHundred = 4.0;
+      }
+
+      if (dist <= 4.0) return base;
+      final double extraDistanceKm = dist - 4.0;
+      final double extraHundreds = extraDistanceKm * 10.0;
+      return (base + extraHundreds * perHundred).roundToDouble();
+    }
+  }
+
+  double get selectedVehicleFare => calculateFareForVehicle(selectedVehicle.id);
+
   void setLocationPermission(bool granted) {
     _isLocationPermissionGranted = granted;
     notifyListeners();
@@ -87,10 +168,30 @@ class RideProvider with ChangeNotifier {
     notifyListeners();
   }
   
-  String get driverName => _driverName;
+  String get driverName {
+    if (selectedVehicle.id == 'auto') return 'Suresh Kumar';
+    if (selectedVehicle.id == 'bike') return 'Karthik Raja';
+    if (selectedVehicle.id == 'suv_xl') return 'Anand Babu';
+    return _driverName;
+  }
+
   String get driverRating => _driverRating;
-  String get vehicleNumber => _vehicleNumber;
-  String get carModel => _carModel;
+
+  String get vehicleNumber {
+    if (selectedVehicle.id == 'auto') return 'TN 09 BK 4521';
+    if (selectedVehicle.id == 'bike') return 'TN 07 AQ 8832';
+    if (selectedVehicle.id == 'suv_xl') return 'TN 14 EF 9021';
+    return _vehicleNumber;
+  }
+
+  String get carModel {
+    if (selectedVehicle.id == 'auto') return 'Bajaj RE Auto - Chennai Yellow';
+    if (selectedVehicle.id == 'bike') return 'Honda Activa 6G - Red';
+    if (selectedVehicle.id == 'suv_xl') return 'Toyota Innova Crysta - Silver';
+    if (selectedVehicle.id == 'mini_cab') return 'Maruti Suzuki WagonR - White';
+    return _carModel;
+  }
+
   String get rideOtp => _rideOtp;
   int get driverEta => _driverEta;
 
@@ -152,5 +253,12 @@ class RideProvider with ChangeNotifier {
       _bookingState = BookingState.idle;
       notifyListeners();
     });
+  }
+
+  String get driverPhone {
+    if (selectedVehicle.id == 'auto') return '+919840123456';
+    if (selectedVehicle.id == 'bike') return '+919840123457';
+    if (selectedVehicle.id == 'suv_xl') return '+919840123458';
+    return _driverPhone;
   }
 }

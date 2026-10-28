@@ -240,9 +240,16 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
             children: [
               TileLayer(
                 urlTemplate:
-                    'https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}',
+                    'https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}',
+                subdomains: const ['0', '1', '2', '3'],
+                fallbackUrl:
+                    'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png',
                 userAgentPackageName: 'com.example.nammataxi_user',
                 maxZoom: 20,
+                keepBuffer: 4,
+                panBuffer: 2,
+                tileDisplay: const TileDisplay.fadeIn(duration: Duration(milliseconds: 100)),
+                errorTileCallback: (tile, error, stackTrace) {},
               ),
             ],
           ),

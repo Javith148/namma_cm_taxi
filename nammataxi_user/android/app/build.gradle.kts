@@ -47,3 +47,8 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+tasks.matching { it.name.contains("FlutterBuild") }.configureEach {
+    doNotTrackState("Disable state tracking to prevent snapshotting errors with OneDrive reparse points")
+}
+
