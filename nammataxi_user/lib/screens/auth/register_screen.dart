@@ -4,8 +4,9 @@ import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
-import '../../providers/auth_provider.dart';
-import '../main_layout_screen.dart';
+import '../../core/localization/language_selector_sheet.dart';
+import '../../core/services/api_service.dart';
+import '../../providers/language_provider.dart';
 import 'otp_screen.dart';
 
 class RegisterScreen extends StatefulWidget {
@@ -26,6 +27,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   String _selectedGender = 'Male';
   DateTime? _selectedDate;
   bool _isLoading = false;
+  String? _phoneServerError;
 
   @override
   void dispose() {
@@ -70,27 +72,68 @@ class _RegisterScreenState extends State<RegisterScreen> {
     }
   }
 
-  void _handleRegister() {
+  void _handleRegister() async {
     if (!_formKey.currentState!.validate()) {
       return;
     }
 
-    // Generate random 4-digit OTP for testing
+    final lang = Provider.of<LanguageProvider>(context, listen: false);
+
+    setState(() {
+      _isLoading = true;
+      _phoneServerError = null;
+    });
+
+    final phone = _phoneController.text.trim();
+    final name = _nameController.text.trim();
+    final email = _emailController.text.trim().isNotEmpty
+        ? _emailController.text.trim()
+        : null;
+    final gender = _selectedGender;
+    final dob = _dobController.text.trim();
+
+    // Call Laravel API to store registration in MySQL table 'namma_user_registers'
+    final apiResult = await ApiService.registerUser(
+      name: name,
+      phone: phone,
+      email: email,
+      gender: gender,
+      dob: dob,
+    );
+
+    if (!mounted) return;
+    setState(() => _isLoading = false);
+
+    // 🛑 Duplicate Phone check: Stop and display validation message under mobile field!
+    if (apiResult['isDuplicatePhone'] == true ||
+        (apiResult['errors'] != null && apiResult['errors']['phone'] != null)) {
+      final serverMsg = apiResult['errors']?['phone']?[0] ??
+          apiResult['message'] ??
+          (lang.isTamil
+              ? 'இந்த மொபைல் எண் ஏற்கனவே பதிவு செய்யப்பட்டுள்ளது'
+              : 'This mobile number is already registered.');
+      setState(() {
+        _phoneServerError = serverMsg.toString();
+      });
+      _formKey.currentState?.validate();
+      return; // ⛔ STOP HERE! Do NOT go to OTP screen!
+    }
+
+    // Generate random 4-digit OTP
     final random = Random();
     final generatedOtp = (1000 + random.nextInt(9000)).toString();
 
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => OtpScreen(
-          name: _nameController.text.trim(),
-          phone: _phoneController.text.trim(),
+          name: name,
+          phone: phone,
           generatedOtp: generatedOtp,
           isRegister: true,
-          email: _emailController.text.trim().isNotEmpty
-              ? _emailController.text.trim()
-              : null,
-          gender: _selectedGender,
-          dob: _dobController.text.trim(),
+          email: email,
+          gender: gender,
+          dob: dob,
+          token: apiResult['token']?.toString(),
         ),
       ),
     );
@@ -98,6 +141,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final lang = Provider.of<LanguageProvider>(context);
+
     return Scaffold(
       backgroundColor: AppColors.background,
       body: SingleChildScrollView(
@@ -106,7 +151,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
             // Top Yellow Gradient Header (Same as LoginScreen)
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.fromLTRB(20, 54, 20, 32),
+              padding: const EdgeInsets.fromLTRB(20, 50, 20, 32),
               decoration: const BoxDecoration(
                 gradient: LinearGradient(
                   colors: [
@@ -123,12 +168,17 @@ class _RegisterScreenState extends State<RegisterScreen> {
               ),
               child: Column(
                 children: [
-                 
+                  // Top Row with Language Selector Button (Aligned to Right)
+                  const Align(
+                    alignment: Alignment.topRight,
+                    child: LanguageSelectorButton(),
+                  ),
+                  const SizedBox(height: 8),
 
                   // Namma Taxi Circular Badge
                   Container(
-                    width: 76,
-                    height: 63,
+                    width: 86,
+                    height: 86,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       color: AppColors.white,
@@ -138,17 +188,18 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       ),
                       boxShadow: [
                         BoxShadow(
-                          color: Colors.black.withOpacity(0.12),
+                          color: Colors.black.withValues(alpha: 0.15),
                           blurRadius: 12,
                           offset: const Offset(0, 4),
                         ),
                       ],
                     ),
-                    child: const Center(
-                      child: Icon(
-                        Icons.person_add_rounded,
-                        size: 38,
-                        color: AppColors.secondaryRed,
+                    child: ClipOval(
+                      child: Image.asset(
+                        'assets/images/app_logo.png',
+                        fit: BoxFit.cover,
+                        width: 86,
+                        height: 86,
                       ),
                     ),
                   ),
@@ -182,7 +233,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   const SizedBox(height: 4),
 
                   Text(
-                    'Create Your Account',
+                    lang.tr('createYourAccount'),
                     style: GoogleFonts.poppins(
                       fontSize: 16,
                       fontWeight: FontWeight.w700,
@@ -193,7 +244,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   const SizedBox(height: 4),
 
                   Text(
-                    'Sign up to book quick, affordable & safe rides',
+                    lang.tr('registerSubtitle'),
                     textAlign: TextAlign.center,
                     style: GoogleFonts.inter(
                       fontSize: 12,
@@ -218,7 +269,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   border: Border.all(color: AppColors.border),
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.black.withOpacity(0.04),
+                      color: Colors.black.withValues(alpha: 0.04),
                       blurRadius: 15,
                       offset: const Offset(0, 4),
                     ),
@@ -230,7 +281,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Sign Up',
+                        lang.tr('signUp'),
                         style: GoogleFonts.poppins(
                           fontSize: 20,
                           fontWeight: FontWeight.w800,
@@ -239,7 +290,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'Enter your details to register a new account',
+                        lang.tr('signUpSubtitle'),
                         style: GoogleFonts.inter(
                           fontSize: 12,
                           color: AppColors.textSecondary,
@@ -247,12 +298,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       ),
                       const SizedBox(height: 22),
                       // Full Name
-                      _buildFieldLabel('Full Name *'),
+                      _buildFieldLabel('${lang.tr('fullNameLabel')} *'),
                       TextFormField(
                         controller: _nameController,
                         textInputAction: TextInputAction.next,
                         decoration: InputDecoration(
-                          hintText: 'Enter your full name',
+                          hintText: lang.tr('fullNameHint'),
                           prefixIcon: const Icon(
                             Icons.person_rounded,
                             color: AppColors.primaryYellow,
@@ -277,7 +328,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       const SizedBox(height: 16),
 
                       // Phone Number
-                      _buildFieldLabel('Mobile Number *'),
+                      _buildFieldLabel('${lang.tr('mobileNumber')} *'),
                       TextFormField(
                         controller: _phoneController,
                         keyboardType: TextInputType.phone,
@@ -285,8 +336,14 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           FilteringTextInputFormatter.digitsOnly,
                           LengthLimitingTextInputFormatter(10),
                         ],
+                        onChanged: (val) {
+                          if (_phoneServerError != null) {
+                            setState(() => _phoneServerError = null);
+                          }
+                        },
                         decoration: InputDecoration(
-                          hintText: '10-digit mobile number',
+                          hintText: lang.tr('mobileHint'),
+                          errorText: _phoneServerError,
                           prefixIcon: Container(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 10,
@@ -318,6 +375,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           fillColor: AppColors.background,
                         ),
                         validator: (value) {
+                          if (_phoneServerError != null) {
+                            return _phoneServerError;
+                          }
                           if (value == null || value.trim().isEmpty) {
                             return 'Please enter your mobile number';
                           }
@@ -337,9 +397,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          _buildFieldLabel('Email Address'),
+                          _buildFieldLabel(lang.tr('emailOptional')),
                           Text(
-                            '(Optional)',
+                            lang.isTamil ? '(விருப்பத்தேர்வு)' : '(Optional)',
                             style: GoogleFonts.inter(
                               fontSize: 11,
                               color: AppColors.textMuted,
@@ -352,7 +412,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         keyboardType: TextInputType.emailAddress,
                         textInputAction: TextInputAction.next,
                         decoration: InputDecoration(
-                          hintText: 'e.g. karthik@gmail.com',
+                          hintText: lang.tr('emailHint'),
                           prefixIcon: const Icon(
                             Icons.email_outlined,
                             color: AppColors.primaryYellow,
@@ -384,9 +444,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                _buildFieldLabel('Gender *'),
+                                _buildFieldLabel('${lang.tr('genderLabel')} *'),
                                 DropdownButtonFormField<String>(
-                                  value: _selectedGender,
+                                  initialValue: _selectedGender,
                                   decoration: InputDecoration(
                                     contentPadding: const EdgeInsets.symmetric(
                                       horizontal: 10,
@@ -415,7 +475,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                     DropdownMenuItem(
                                       value: 'Male',
                                       child: Text(
-                                        'Male',
+                                        lang.tr('male'),
                                         style: GoogleFonts.inter(
                                           fontSize: 13,
                                           fontWeight: FontWeight.w600,
@@ -426,7 +486,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                     DropdownMenuItem(
                                       value: 'Female',
                                       child: Text(
-                                        'Female',
+                                        lang.tr('female'),
                                         style: GoogleFonts.inter(
                                           fontSize: 13,
                                           fontWeight: FontWeight.w600,
@@ -437,7 +497,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                     DropdownMenuItem(
                                       value: 'Other',
                                       child: Text(
-                                        'Other',
+                                        lang.tr('otherGender'),
                                         style: GoogleFonts.inter(
                                           fontSize: 13,
                                           fontWeight: FontWeight.w600,
@@ -463,7 +523,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                _buildFieldLabel('DOB *'),
+                                _buildFieldLabel('${lang.isTamil ? 'பிறந்த தேதி' : 'DOB'} *'),
                                 TextFormField(
                                   controller: _dobController,
                                   readOnly: true,
@@ -531,7 +591,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
                                     Text(
-                                      'Get OTP & Register',
+                                      lang.tr('getOtpAndRegister'),
                                       style: GoogleFonts.poppins(
                                         fontSize: 16,
                                         fontWeight: FontWeight.w800,
@@ -561,7 +621,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Text(
-                  'Already have an account? ',
+                  lang.tr('alreadyHaveAccount'),
                   style: GoogleFonts.inter(
                     fontSize: 13,
                     color: AppColors.textSecondary,
@@ -570,7 +630,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 GestureDetector(
                   onTap: () => Navigator.pop(context),
                   child: Text(
-                    'Log In',
+                    lang.tr('loginHere'),
                     style: GoogleFonts.poppins(
                       fontSize: 13,
                       fontWeight: FontWeight.w700,

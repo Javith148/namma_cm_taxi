@@ -1,17 +1,19 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:geocoding/geocoding.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_fonts/google_fonts.dart';
+
 import '../../models/location_item.dart';
 import '../constants/app_colors.dart';
 
 class LocationService {
   static bool _hasPromptedThisSession = false;
   static Position? lastPosition;
-  static String lastCity = 'Chennai';
+  static String lastCity = 'Coimbatore';
   static double? get lastLatitude => lastPosition?.latitude;
   static double? get lastLongitude => lastPosition?.longitude;
 
@@ -20,35 +22,114 @@ class LocationService {
 
   static String cleanCityName(String raw) {
     final lower = raw.toLowerCase().trim();
+    if (lower.contains('coimbatore') ||
+        lower.contains('kovai') ||
+        lower.contains('cbe') ||
+        lower.contains('peelamedu') ||
+        lower.contains('gandhipuram') ||
+        lower.contains('rs puram') ||
+        lower.contains('r.s. puram') ||
+        lower.contains('saravanampatti') ||
+        lower.contains('singanallur') ||
+        lower.contains('saibaba colony') ||
+        lower.contains('ukkadam') ||
+        lower.contains('vadavalli') ||
+        lower.contains('thudiyalur') ||
+        lower.contains('kuniyamuthur') ||
+        lower.contains('kovaipudur') ||
+        lower.contains('ganapathy') ||
+        lower.contains('ondipudur') ||
+        lower.contains('podanur') ||
+        lower.contains('eachanari') ||
+        lower.contains('sundarapuram') ||
+        lower.contains('perur') ||
+        lower.contains('hope college') ||
+        lower.contains('sitra') ||
+        lower.contains('brookefields') ||
+        lower.contains('prozone') ||
+        lower.contains('marudhamalai') ||
+        lower.contains('avinashi road') ||
+        lower.contains('mettupalayam') ||
+        lower.contains('pollachi') ||
+        lower.contains('sulur')) {
+      return 'Coimbatore';
+    }
     if (lower.contains('madurai')) return 'Madurai';
-    if (lower.contains('coimbatore') || lower.contains('kovai')) return 'Coimbatore';
-    if (lower.contains('trichy') || lower.contains('tiruchirappalli') || lower.contains('tiruchirapalli')) return 'Trichy';
+    if (lower.contains('trichy') ||
+        lower.contains('tiruchirappalli') ||
+        lower.contains('tiruchirapalli')) {
+      return 'Trichy';
+    }
     if (lower.contains('salem')) return 'Salem';
-    if (lower.contains('tirunelveli') || lower.contains('nellai')) return 'Tirunelveli';
+    if (lower.contains('tirunelveli') || lower.contains('nellai')) {
+      return 'Tirunelveli';
+    }
     if (lower.contains('vellore')) return 'Vellore';
-    if (lower.contains('tiruppur') || lower.contains('tirupur')) return 'Tiruppur';
+    if (lower.contains('tiruppur') || lower.contains('tirupur')) {
+      return 'Tiruppur';
+    }
     if (lower.contains('erode')) return 'Erode';
     if (lower.contains('thanjavur')) return 'Thanjavur';
     if (lower.contains('dindigul')) return 'Dindigul';
-    if (lower.contains('kanchipuram') || lower.contains('kancheepuram')) return 'Kanchipuram';
-    if (lower.contains('chennai')) return 'Chennai';
-    return raw.trim();
+    if (lower.contains('kanchipuram') || lower.contains('kancheepuram')) {
+      return 'Kanchipuram';
+    }
+    if (lower.contains('chennai') || lower.contains('madras')) return 'Chennai';
+    return raw.trim().isNotEmpty ? raw.trim() : 'Coimbatore';
   }
 
   static String extractCityFromAddress(String address) {
     final lower = address.toLowerCase();
+    if (lower.contains('coimbatore') ||
+        lower.contains('kovai') ||
+        lower.contains('cbe') ||
+        lower.contains('peelamedu') ||
+        lower.contains('gandhipuram') ||
+        lower.contains('rs puram') ||
+        lower.contains('r.s. puram') ||
+        lower.contains('saravanampatti') ||
+        lower.contains('singanallur') ||
+        lower.contains('saibaba colony') ||
+        lower.contains('ukkadam') ||
+        lower.contains('vadavalli') ||
+        lower.contains('thudiyalur') ||
+        lower.contains('kuniyamuthur') ||
+        lower.contains('kovaipudur') ||
+        lower.contains('ganapathy') ||
+        lower.contains('ondipudur') ||
+        lower.contains('podanur') ||
+        lower.contains('eachanari') ||
+        lower.contains('sundarapuram') ||
+        lower.contains('perur') ||
+        lower.contains('hope college') ||
+        lower.contains('sitra') ||
+        lower.contains('brookefields') ||
+        lower.contains('prozone') ||
+        lower.contains('marudhamalai') ||
+        lower.contains('avinashi road') ||
+        lower.contains('mettupalayam') ||
+        lower.contains('pollachi') ||
+        lower.contains('sulur')) {
+      return 'Coimbatore';
+    }
     if (lower.contains('madurai')) return 'Madurai';
-    if (lower.contains('coimbatore') || lower.contains('kovai')) return 'Coimbatore';
-    if (lower.contains('trichy') || lower.contains('tiruchirappalli')) return 'Trichy';
+    if (lower.contains('trichy') || lower.contains('tiruchirappalli')) {
+      return 'Trichy';
+    }
     if (lower.contains('salem')) return 'Salem';
-    if (lower.contains('tirunelveli') || lower.contains('nellai')) return 'Tirunelveli';
+    if (lower.contains('tirunelveli') || lower.contains('nellai')) {
+      return 'Tirunelveli';
+    }
     if (lower.contains('vellore')) return 'Vellore';
-    if (lower.contains('tiruppur') || lower.contains('tirupur')) return 'Tiruppur';
+    if (lower.contains('tiruppur') || lower.contains('tirupur')) {
+      return 'Tiruppur';
+    }
     if (lower.contains('erode')) return 'Erode';
     if (lower.contains('thanjavur')) return 'Thanjavur';
     if (lower.contains('dindigul')) return 'Dindigul';
     if (lower.contains('kanchipuram')) return 'Kanchipuram';
-    return 'Chennai';
+    if (lower.contains('chennai') || lower.contains('madras')) return 'Chennai';
+    return 'Coimbatore';
   }
 
   /// Requests Android system permission, checks device GPS toggle, and fetches real address
@@ -96,7 +177,9 @@ class LocationService {
           ),
         );
       } catch (e) {
-        debugPrint('getCurrentPosition error/timeout: $e. Trying last known...');
+        debugPrint(
+          'getCurrentPosition error/timeout: $e. Trying last known...',
+        );
         try {
           position = await Geolocator.getLastKnownPosition();
         } catch (_) {}
@@ -107,14 +190,14 @@ class LocationService {
         lastPosition = position;
         try {
           final geocoding = Geocoding();
-          final placemarks = await geocoding.placemarkFromCoordinates(
-            position.latitude,
-            position.longitude,
-          ).timeout(const Duration(seconds: 5));
+          final placemarks = await geocoding
+              .placemarkFromCoordinates(position.latitude, position.longitude)
+              .timeout(const Duration(seconds: 5));
 
           if (placemarks.isNotEmpty) {
             final p = placemarks.first;
-            final detectedCity = p.locality ?? p.subAdministrativeArea ?? p.subLocality ?? '';
+            final detectedCity =
+                p.locality ?? p.subAdministrativeArea ?? p.subLocality ?? '';
             if (detectedCity.isNotEmpty) {
               lastCity = cleanCityName(detectedCity);
             }
@@ -145,7 +228,9 @@ class LocationService {
             }
           }
         } catch (e) {
-          debugPrint('Reverse geocoding plugin error: $e. Trying web reverse lookup...');
+          debugPrint(
+            'Reverse geocoding plugin error: $e. Trying web reverse lookup...',
+          );
         }
 
         // Web Nominatim reverse lookup fallback
@@ -275,8 +360,9 @@ class LocationService {
       client.connectionTimeout = const Duration(seconds: 3);
 
       final request = await client.getUrl(Uri.parse('http://ip-api.com/json'));
-      final response =
-          await request.close().timeout(const Duration(seconds: 3));
+      final response = await request.close().timeout(
+        const Duration(seconds: 3),
+      );
 
       if (response.statusCode == 200) {
         final body = await response.transform(utf8.decoder).join();
@@ -298,17 +384,32 @@ class LocationService {
   }
 
   /// OpenStreetMap reverse geocode fallback
+  static String removeWardFromAddress(String address) {
+    final segments = address.split(',').map((segment) => segment.trim());
+    final cleanSegments = segments.where((segment) {
+      final lower = segment.toLowerCase();
+      return segment.isNotEmpty &&
+          !lower.contains(' ward ') &&
+          !lower.startsWith('ward ') &&
+          !lower.startsWith('ward-') &&
+          !RegExp(r'^\d+\s*(st|nd|rd|th)?\s*ward\b').hasMatch(lower);
+    });
+    return cleanSegments.join(', ');
+  }
+
   static Future<String?> reverseGeocodeNominatim(double lat, double lng) async {
     try {
       final client = HttpClient();
       client.connectionTimeout = const Duration(seconds: 4);
       final url = Uri.parse(
-        'https://nominatim.openstreetmap.org/reverse?lat=$lat&lon=$lng&format=json',
+        'https://nominatim.openstreetmap.org/reverse?lat=$lat&lon=$lng&format=jsonv2'
+        '&addressdetails=1&zoom=18&namedetails=1',
       );
       final request = await client.getUrl(url);
       request.headers.set('User-Agent', 'NammaCMTaxi/1.0');
-      final response =
-          await request.close().timeout(const Duration(seconds: 4));
+      final response = await request.close().timeout(
+        const Duration(seconds: 4),
+      );
 
       if (response.statusCode == 200) {
         final body = await response.transform(utf8.decoder).join();
@@ -316,14 +417,44 @@ class LocationService {
         final address = data['address'] as Map<String, dynamic>?;
 
         if (address != null) {
-          final road = address['road'] ?? address['suburb'] ?? address['neighbourhood'];
-          final city = address['city'] ?? address['town'] ?? address['county'] ?? address['state_district'];
-          if (road != null && city != null) {
-            return '$road, $city';
+          final name = data['name'] as String?;
+          final road =
+              address['road'] ??
+              address['pedestrian'] ??
+              address['neighbourhood'] ??
+              address['suburb'] ??
+              address['residential'];
+          final city =
+              address['city'] ??
+              address['town'] ??
+              address['county'] ??
+              address['state_district'];
+          final suburb =
+              address['suburb'] ??
+              address['neighbourhood'] ??
+              address['quarter'];
+
+          final localityParts = <String>[];
+          if (name != null && name.isNotEmpty) localityParts.add(name);
+          if (road != null && !localityParts.contains(road.toString())) {
+            localityParts.add(road.toString());
+          }
+          if (suburb != null && !localityParts.contains(suburb.toString())) {
+            localityParts.add(suburb.toString());
+          }
+          if (city != null && !localityParts.contains(city.toString())) {
+            localityParts.add(city.toString());
+          }
+          if (localityParts.isNotEmpty) {
+            return removeWardFromAddress(localityParts.join(', '));
+          } else if (road != null && city != null) {
+            return removeWardFromAddress('$road, $city');
           } else if (data['display_name'] != null) {
             final parts = (data['display_name'] as String).split(',');
             if (parts.length >= 2) {
-              return '${parts[0].trim()}, ${parts[1].trim()}';
+              return removeWardFromAddress(
+                '${parts[0].trim()}, ${parts[1].trim()}',
+              );
             }
           }
         }
@@ -531,16 +662,59 @@ class LocationService {
 
     // 4. Check city or district against known Tamil Nadu regions
     const knownTnRegions = [
-      'chennai', 'madurai', 'coimbatore', 'trichy', 'tiruchirappalli',
-      'salem', 'tiruppur', 'erode', 'tirunelveli', 'vellore', 'thoothukudi',
-      'tuticorin', 'dindigul', 'thanjavur', 'ranipet', 'sivakasi', 'karur',
-      'ooty', 'nilgiris', 'hosur', 'nagercoil', 'kanyakumari', 'kanchipuram',
-      'kancheepuram', 'kumbakonam', 'cuddalore', 'tiruvannamalai', 'pollachi',
-      'pudukkottai', 'nagapattinam', 'viluppuram', 'villupuram', 'tiruvarur',
-      'tiruvallur', 'thiruvallur', 'dharmapuri', 'krishnagiri', 'namakkal',
-      'perambalur', 'ariyalur', 'ramanathapuram', 'sivaganga', 'theni',
-      'virudhunagar', 'tenkasi', 'tirupathur', 'chengalpattu', 'mayiladuthurai',
-      'kallakurichi', 'tambaram', 'avadi', 'puducherry', 'pondicherry'
+      'chennai',
+      'madurai',
+      'coimbatore',
+      'trichy',
+      'tiruchirappalli',
+      'salem',
+      'tiruppur',
+      'erode',
+      'tirunelveli',
+      'vellore',
+      'thoothukudi',
+      'tuticorin',
+      'dindigul',
+      'thanjavur',
+      'ranipet',
+      'sivakasi',
+      'karur',
+      'ooty',
+      'nilgiris',
+      'hosur',
+      'nagercoil',
+      'kanyakumari',
+      'kanchipuram',
+      'kancheepuram',
+      'kumbakonam',
+      'cuddalore',
+      'tiruvannamalai',
+      'pollachi',
+      'pudukkottai',
+      'nagapattinam',
+      'viluppuram',
+      'villupuram',
+      'tiruvarur',
+      'tiruvallur',
+      'thiruvallur',
+      'dharmapuri',
+      'krishnagiri',
+      'namakkal',
+      'perambalur',
+      'ariyalur',
+      'ramanathapuram',
+      'sivaganga',
+      'theni',
+      'virudhunagar',
+      'tenkasi',
+      'tirupathur',
+      'chengalpattu',
+      'mayiladuthurai',
+      'kallakurichi',
+      'tambaram',
+      'avadi',
+      'puducherry',
+      'pondicherry',
     ];
 
     final textToCheck = '${city ?? ''} ${district ?? ''}'.toLowerCase();
@@ -565,35 +739,39 @@ class LocationService {
   }) async {
     final cleanQuery = query.trim();
     if (cleanQuery.isEmpty) return [];
+    final cityText = city?.trim();
+    final isTamilNaduSearch =
+        cityText != null && cityText.toLowerCase() == 'tamil nadu';
 
     final List<LocationItem> results = [];
     final Set<String> seenTitles = {};
-    final currentCity =
-        (city != null && city.trim().isNotEmpty) ? city.trim() : lastCity;
-
     try {
       final client = HttpClient();
       client.connectionTimeout = const Duration(seconds: 4);
 
-      String queryParam;
-      if (cleanQuery.toLowerCase().contains(currentCity.toLowerCase())) {
-        queryParam = cleanQuery.toLowerCase().contains('tamil nadu')
-            ? cleanQuery
-            : '$cleanQuery, Tamil Nadu';
-      } else {
-        queryParam = '$cleanQuery, $currentCity, Tamil Nadu';
-      }
+      final lowerQuery = cleanQuery.toLowerCase();
+      final cityInQuery = cityText != null &&
+          cityText.isNotEmpty &&
+          lowerQuery.contains(cityText.toLowerCase());
+      final tnInQuery = lowerQuery.contains('tamil nadu');
+      final localizedQuery = cleanQuery;
+      final queryParam = tnInQuery
+          ? localizedQuery
+          : '$localizedQuery, Tamil Nadu';
 
-      final biasLat = userLat ?? lastLatitude ?? 13.0827;
-      final biasLon = userLng ?? lastLongitude ?? 80.2707;
-
+      final searchBias = isTamilNaduSearch
+          ? ''
+          : (userLat != null && userLng != null
+                ? '&lat=$userLat&lon=$userLng'
+                : '');
       final urlStr =
-          'https://photon.komoot.io/api/?q=${Uri.encodeComponent(queryParam)}&limit=25&lat=$biasLat&lon=$biasLon';
+          'https://photon.komoot.io/api/?q=${Uri.encodeComponent(queryParam)}&limit=25$searchBias';
 
       final request = await client.getUrl(Uri.parse(urlStr));
       request.headers.set('User-Agent', 'NammaCMTaxiApp/1.0');
-      final response =
-          await request.close().timeout(const Duration(seconds: 4));
+      final response = await request.close().timeout(
+        const Duration(seconds: 4),
+      );
 
       if (response.statusCode == 200) {
         final body = await response.transform(utf8.decoder).join();
@@ -619,11 +797,11 @@ class LocationService {
 
             final street = props['street'] as String?;
             final district = props['district'] as String?;
-            final city =
-                props['city'] as String? ?? props['county'] as String?;
+            final city = props['city'] as String? ?? props['county'] as String?;
             final state = props['state'] as String?;
             final country = props['country'] as String?;
-
+            final resultContext =
+                '${street ?? ''} ${district ?? ''} ${city ?? ''} $state';
             // STRICT FILTER: ONLY include if verified to be inside Tamil Nadu!
             if (!_isInsideTamilNadu(
               lat: lat,
@@ -658,15 +836,17 @@ class LocationService {
                 !subtitleParts.contains(city)) {
               subtitleParts.add(city);
             }
-            if (!subtitleParts.any((p) => p.toLowerCase().contains('tamil nadu'))) {
+            if (!subtitleParts.any(
+              (p) => p.toLowerCase().contains('tamil nadu'),
+            )) {
               subtitleParts.add('Tamil Nadu');
             }
 
             final subtitle = subtitleParts.join(', ');
 
             // Determine appropriate Icon
-            final osmValue =
-                (props['osm_value'] as String? ?? '').toLowerCase();
+            final osmValue = (props['osm_value'] as String? ?? '')
+                .toLowerCase();
             final osmKey = (props['osm_key'] as String? ?? '').toLowerCase();
             IconData icon = Icons.place_rounded;
             if (osmValue.contains('station') || osmKey.contains('railway')) {
@@ -697,8 +877,12 @@ class LocationService {
                 userLng != null &&
                 lat != null &&
                 lng != null) {
-              final dMeters =
-                  Geolocator.distanceBetween(userLat, userLng, lat, lng);
+              final dMeters = Geolocator.distanceBetween(
+                userLat,
+                userLng,
+                lat,
+                lng,
+              );
               if (dMeters < 1000) {
                 distanceStr = '${dMeters.toStringAsFixed(0)} m';
               } else {
@@ -729,20 +913,24 @@ class LocationService {
       try {
         final client = HttpClient();
         client.connectionTimeout = const Duration(seconds: 4);
-        final nominatimQuery = cleanQuery.toLowerCase().contains(currentCity.toLowerCase())
-            ? (cleanQuery.toLowerCase().contains('tamil nadu')
-                ? cleanQuery
-                : '$cleanQuery, Tamil Nadu')
-            : '$cleanQuery, $currentCity, Tamil Nadu';
+        final lowerQuery = cleanQuery.toLowerCase();
+        final cityInQuery = cityText != null &&
+            cityText.isNotEmpty &&
+            lowerQuery.contains(cityText.toLowerCase());
+        final baseQuery = cleanQuery;
+        final nominatimQuery = lowerQuery.contains('tamil nadu')
+            ? baseQuery
+            : '$baseQuery, Tamil Nadu';
 
-        // Bounded strictly to Tamil Nadu bounding box
+        // Search all India but rank/limit the request by the user's Tamil Nadu query.
         final url = Uri.parse(
-          'https://nominatim.openstreetmap.org/search?q=${Uri.encodeComponent(nominatimQuery)}&format=json&addressdetails=1&limit=12&countrycodes=in&viewbox=76.20,13.60,80.40,8.00&bounded=1',
+          'https://nominatim.openstreetmap.org/search?q=${Uri.encodeComponent(nominatimQuery)}&format=json&addressdetails=1&limit=15&countrycodes=in',
         );
         final request = await client.getUrl(url);
         request.headers.set('User-Agent', 'NammaCMTaxiApp/1.0');
-        final response =
-            await request.close().timeout(const Duration(seconds: 4));
+        final response = await request.close().timeout(
+          const Duration(seconds: 4),
+        );
 
         if (response.statusCode == 200) {
           final body = await response.transform(utf8.decoder).join();
@@ -758,11 +946,13 @@ class LocationService {
 
               final state = address['state'] as String?;
               final country = address['country'] as String?;
-              final city = address['city'] as String? ??
+              final city =
+                  address['city'] as String? ??
                   address['town'] as String? ??
                   address['county'] as String?;
               final district = address['state_district'] as String?;
-
+              final resultContext =
+                  '$displayName ${city ?? ''} ${district ?? ''}';
               if (!_isInsideTamilNadu(
                 lat: lat,
                 lon: lon,
@@ -790,7 +980,9 @@ class LocationService {
                   }
                 }
               }
-              if (!subParts.any((p) => p.toLowerCase().contains('tamil nadu'))) {
+              if (!subParts.any(
+                (p) => p.toLowerCase().contains('tamil nadu'),
+              )) {
                 subParts.add('Tamil Nadu');
               }
               final subtitle = subParts.join(', ');
@@ -800,8 +992,12 @@ class LocationService {
                   userLng != null &&
                   lat != null &&
                   lon != null) {
-                final dMeters =
-                    Geolocator.distanceBetween(userLat, userLng, lat, lon);
+                final dMeters = Geolocator.distanceBetween(
+                  userLat,
+                  userLng,
+                  lat,
+                  lon,
+                );
                 distanceStr = '${(dMeters / 1000).toStringAsFixed(1)} km';
               }
 

@@ -1,0 +1,22 @@
+# Ignore folders not requested for upload
+namma taxi/
+namma-taxi-admin/
+
+# Common OS / IDE artifacts
+.DS_Store
+Thumbs.db
+*.log
+
+# Flutter / Dart / Gradle build & ephemeral artifacts
+**/.dart_tool/
+**/build/
+**/.gradle/
+**/ephemeral/
+.flutter-plugins
+.flutter-plugins-dependencies
+
+# Laravel / Server sensitive & dependency directories
+server/vendor/
+server/node_modules/
+server/.env
+server/storage/*.key

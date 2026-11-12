@@ -76,6 +76,28 @@ class _DriverMatchDialogState extends State<DriverMatchDialog>
                           );
                         },
                       ),
+                      AnimatedBuilder(
+                        animation: _pulseController,
+                        builder: (context, child) {
+                          final scale = 0.42 + _pulseController.value * 0.58;
+                          return Transform.scale(
+                            scale: scale,
+                            child: Container(
+                              width: 116,
+                              height: 116,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: AppColors.primaryRed.withOpacity(
+                                    0.75 * (1 - _pulseController.value),
+                                  ),
+                                  width: 2,
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
                       Container(
                         width: 70,
                         height: 70,
@@ -99,6 +121,30 @@ class _DriverMatchDialogState extends State<DriverMatchDialog>
                       fontWeight: FontWeight.w700,
                       color: AppColors.textPrimary,
                     ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: List.generate(3, (index) {
+                      final delay = index / 3;
+                      return AnimatedBuilder(
+                        animation: _pulseController,
+                        builder: (context, child) {
+                          final value = (_pulseController.value + delay) % 1;
+                          return Container(
+                            margin: const EdgeInsets.symmetric(horizontal: 3),
+                            width: 7,
+                            height: 7 + (7 * value),
+                            decoration: BoxDecoration(
+                              color: AppColors.primaryRed.withOpacity(
+                                0.35 + (0.65 * value),
+                              ),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                          );
+                        },
+                      );
+                    }),
                   ),
                   const SizedBox(height: 8),
                   Text(
@@ -263,10 +309,12 @@ class _DriverMatchDialogState extends State<DriverMatchDialog>
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  rideProvider.carModel,
+                                  '${rideProvider.selectedVehicle.name} - ${rideProvider.carModel}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                   style: GoogleFonts.inter(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
                                     color: AppColors.textPrimary,
                                   ),
                                 ),

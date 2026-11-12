@@ -141,8 +141,8 @@ class _SplashScreenState extends State<SplashScreen>
 
                     // White Circle Badge with Red Accent Ring
                     Container(
-                      width: 120,
-                      height: 120,
+                      width: 124,
+                      height: 124,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         border: Border.all(
@@ -152,47 +152,18 @@ class _SplashScreenState extends State<SplashScreen>
                         color: AppColors.white,
                         boxShadow: [
                           BoxShadow(
-                            color: Colors.black.withOpacity(0.18),
-                            blurRadius: 16,
+                            color: Colors.black.withValues(alpha: 0.2),
+                            blurRadius: 18,
                             offset: const Offset(0, 8),
                           ),
                         ],
                       ),
-                      child: Center(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            const Icon(
-                              Icons.local_taxi_rounded,
-                              size: 54,
-                              color: AppColors.secondaryRed,
-                            ),
-                            // Yellow Taxi Accent
-                            Container(
-                              margin: const EdgeInsets.only(top: 4),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: AppColors.primaryYellow,
-                                borderRadius: BorderRadius.circular(4),
-                                border: Border.all(
-                                  color: AppColors.secondaryRed,
-                                  width: 1,
-                                ),
-                              ),
-                              child: Text(
-                                'TAXI',
-                                style: GoogleFonts.poppins(
-                                  fontSize: 9,
-                                  fontWeight: FontWeight.w900,
-                                  color: Colors.black,
-                                  letterSpacing: 2,
-                                ),
-                              ),
-                            ),
-                          ],
+                      child: ClipOval(
+                        child: Image.asset(
+                          'assets/images/app_logo.png',
+                          fit: BoxFit.cover,
+                          width: 124,
+                          height: 124,
                         ),
                       ),
                     ),

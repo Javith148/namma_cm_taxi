@@ -49,8 +49,8 @@ class LocationItem {
     'chennai': [
       LocationItem(
         id: 'chn_central',
-        title: 'Puratchi Thalaivar Dr. M.G.R Central',
-        subtitle: 'Kannappar Thidal, Periyamet, Chennai',
+        title: 'Chennai Central Railway Station',
+        subtitle: 'Puratchi Thalaivar Dr. M.G.R Central, Periyamet, Chennai',
         distance: '',
         icon: Icons.train_rounded,
         latitude: 13.0827,
@@ -569,19 +569,110 @@ class LocationItem {
     ],
   };
 
+  /// GPS Center coordinates for major Tamil Nadu cities for ultra-accurate proximity matching
+  static const Map<String, ({double lat, double lng, String name})> cityCenters = {
+    'coimbatore': (lat: 11.0168, lng: 76.9558, name: 'Coimbatore'),
+    'chennai': (lat: 13.0827, lng: 80.2707, name: 'Chennai'),
+    'madurai': (lat: 9.9252, lng: 78.1198, name: 'Madurai'),
+    'trichy': (lat: 10.7905, lng: 78.7047, name: 'Trichy'),
+    'salem': (lat: 11.6643, lng: 78.1460, name: 'Salem'),
+    'tirunelveli': (lat: 8.7139, lng: 77.7567, name: 'Tirunelveli'),
+    'tiruppur': (lat: 11.1085, lng: 77.3411, name: 'Tiruppur'),
+    'erode': (lat: 11.3410, lng: 77.7172, name: 'Erode'),
+    'vellore': (lat: 12.9165, lng: 79.1325, name: 'Vellore'),
+  };
+
+  /// Determines closest Tamil Nadu city key directly from real GPS coordinates
+  static String getCityKeyFromCoordinates(
+    double lat,
+    double lng, {
+    String fallbackKey = 'coimbatore',
+  }) {
+    String closestCity = fallbackKey;
+    double minDistance = double.infinity;
+
+    cityCenters.forEach((key, center) {
+      final dist = Geolocator.distanceBetween(lat, lng, center.lat, center.lng);
+      if (dist < minDistance) {
+        minDistance = dist;
+        closestCity = key;
+      }
+    });
+
+    // If within 120km radius of any Tamil Nadu hub city, snap to that city
+    if (minDistance <= 120000.0) {
+      return closestCity;
+    }
+    return fallbackKey;
+  }
+
+  /// Determines display city name directly from real GPS coordinates
+  static String getCityNameFromCoordinates(
+    double lat,
+    double lng, {
+    String fallbackCity = 'Coimbatore',
+  }) {
+    final key = getCityKeyFromCoordinates(
+      lat,
+      lng,
+      fallbackKey: normalizeCityKey(fallbackCity),
+    );
+    return cityCenters[key]?.name ?? fallbackCity;
+  }
+
   /// Normalizes city name to match keys in `cityLandmarks`
   static String normalizeCityKey(String? city) {
-    if (city == null || city.trim().isEmpty) return 'chennai';
+    if (city == null || city.trim().isEmpty) return 'coimbatore';
     final lower = city.toLowerCase().trim();
+    if (lower.contains('coimbatore') ||
+        lower.contains('kovai') ||
+        lower.contains('cbe') ||
+        lower.contains('peelamedu') ||
+        lower.contains('gandhipuram') ||
+        lower.contains('rs puram') ||
+        lower.contains('r.s. puram') ||
+        lower.contains('saravanampatti') ||
+        lower.contains('singanallur') ||
+        lower.contains('saibaba colony') ||
+        lower.contains('ukkadam') ||
+        lower.contains('vadavalli') ||
+        lower.contains('thudiyalur') ||
+        lower.contains('kuniyamuthur') ||
+        lower.contains('kovaipudur') ||
+        lower.contains('ganapathy') ||
+        lower.contains('ondipudur') ||
+        lower.contains('podanur') ||
+        lower.contains('eachanari') ||
+        lower.contains('sundarapuram') ||
+        lower.contains('perur') ||
+        lower.contains('hope college') ||
+        lower.contains('sitra') ||
+        lower.contains('brookefields') ||
+        lower.contains('prozone') ||
+        lower.contains('marudhamalai') ||
+        lower.contains('avinashi road') ||
+        lower.contains('mettupalayam') ||
+        lower.contains('pollachi') ||
+        lower.contains('sulur')) {
+      return 'coimbatore';
+    }
     if (lower.contains('madurai')) return 'madurai';
-    if (lower.contains('coimbatore') || lower.contains('kovai')) return 'coimbatore';
-    if (lower.contains('trichy') || lower.contains('tiruchirappalli') || lower.contains('tiruchirapalli')) return 'trichy';
+    if (lower.contains('trichy') ||
+        lower.contains('tiruchirappalli') ||
+        lower.contains('tiruchirapalli')) {
+      return 'trichy';
+    }
     if (lower.contains('salem')) return 'salem';
-    if (lower.contains('tirunelveli') || lower.contains('nellai')) return 'tirunelveli';
+    if (lower.contains('tirunelveli') || lower.contains('nellai')) {
+      return 'tirunelveli';
+    }
     if (lower.contains('vellore')) return 'vellore';
-    if (lower.contains('tiruppur') || lower.contains('tirupur')) return 'tiruppur';
+    if (lower.contains('tiruppur') || lower.contains('tirupur')) {
+      return 'tiruppur';
+    }
     if (lower.contains('erode')) return 'erode';
-    return 'chennai';
+    if (lower.contains('chennai') || lower.contains('madras')) return 'chennai';
+    return 'coimbatore';
   }
 
   /// Popular places in user's detected city (NO Home or Work!)
@@ -590,8 +681,16 @@ class LocationItem {
     double? userLat,
     double? userLng,
   }) {
-    final key = normalizeCityKey(city);
-    final baseList = cityLandmarks[key] ?? cityLandmarks['chennai']!;
+    String key = normalizeCityKey(city);
+
+    // If real GPS coordinates are available, prioritize closest Tamil Nadu city!
+    if (userLat != null && userLng != null) {
+      key = getCityKeyFromCoordinates(userLat, userLng, fallbackKey: key);
+    }
+
+    final baseList = cityLandmarks[key] ??
+        cityLandmarks['coimbatore'] ??
+        cityLandmarks['chennai']!;
 
     if (userLat == null || userLng == null) {
       return baseList;
@@ -636,6 +735,200 @@ class LocationItem {
     });
 
     return withDistances;
+  }
+
+  /// Returns the exact Railway Junction / Central Railway Station for any city or GPS position
+  static LocationItem getJunctionForLocation({
+    String? city,
+    double? userLat,
+    double? userLng,
+  }) {
+    String key = normalizeCityKey(city);
+    if (userLat != null && userLng != null) {
+      key = getCityKeyFromCoordinates(userLat, userLng, fallbackKey: key);
+    }
+
+    switch (key) {
+      case 'chennai':
+        return const LocationItem(
+          id: 'chn_central',
+          title: 'Chennai Central Railway Station',
+          subtitle: 'Puratchi Thalaivar Dr. M.G.R Central, Periyamet, Chennai',
+          distance: '',
+          icon: Icons.train_rounded,
+          latitude: 13.0827,
+          longitude: 80.2707,
+        );
+      case 'madurai':
+        return const LocationItem(
+          id: 'mdu_junction',
+          title: 'Madurai Junction Railway Station',
+          subtitle: 'Railway Feeder Road, Madurai',
+          distance: '',
+          icon: Icons.train_rounded,
+          latitude: 9.9252,
+          longitude: 78.1119,
+        );
+      case 'trichy':
+        return const LocationItem(
+          id: 'try_junction',
+          title: 'Tiruchirappalli Junction Railway Station',
+          subtitle: 'Bharathiyar Salai, Sangillyandapuram, Trichy',
+          distance: '',
+          icon: Icons.train_rounded,
+          latitude: 10.7933,
+          longitude: 78.6856,
+        );
+      case 'salem':
+        return const LocationItem(
+          id: 'slm_junction',
+          title: 'Salem Junction Railway Station',
+          subtitle: 'Suramangalam, Salem',
+          distance: '',
+          icon: Icons.train_rounded,
+          latitude: 11.6700,
+          longitude: 78.1180,
+        );
+      case 'tirunelveli':
+        return const LocationItem(
+          id: 'ten_junction',
+          title: 'Tirunelveli Junction Railway Station',
+          subtitle: 'Railway Station Road, Tirunelveli',
+          distance: '',
+          icon: Icons.train_rounded,
+          latitude: 8.7300,
+          longitude: 77.7120,
+        );
+      case 'vellore':
+        return const LocationItem(
+          id: 'vlr_katpadi',
+          title: 'Katpadi Junction Railway Station',
+          subtitle: 'Katpadi, Vellore',
+          distance: '',
+          icon: Icons.train_rounded,
+          latitude: 12.9730,
+          longitude: 79.1380,
+        );
+      case 'tiruppur':
+        return const LocationItem(
+          id: 'tpr_railway',
+          title: 'Tiruppur Railway Station',
+          subtitle: 'Kumaran Road, Tiruppur',
+          distance: '',
+          icon: Icons.train_rounded,
+          latitude: 11.1110,
+          longitude: 77.3470,
+        );
+      case 'erode':
+        return const LocationItem(
+          id: 'erd_junction',
+          title: 'Erode Junction Railway Station',
+          subtitle: 'Mettur Road, Erode',
+          distance: '',
+          icon: Icons.train_rounded,
+          latitude: 11.3340,
+          longitude: 77.7280,
+        );
+      case 'coimbatore':
+      default:
+        return const LocationItem(
+          id: 'cbe_junction',
+          title: 'Coimbatore Junction Railway Station',
+          subtitle: 'Gopalapuram, Coimbatore',
+          distance: '',
+          icon: Icons.train_rounded,
+          latitude: 11.0016,
+          longitude: 76.9665,
+        );
+    }
+  }
+
+  /// Returns the exact Airport for any city or GPS position
+  static LocationItem getAirportForLocation({
+    String? city,
+    double? userLat,
+    double? userLng,
+  }) {
+    String key = normalizeCityKey(city);
+    if (userLat != null && userLng != null) {
+      key = getCityKeyFromCoordinates(userLat, userLng, fallbackKey: key);
+    }
+
+    switch (key) {
+      case 'chennai':
+        return const LocationItem(
+          id: 'chn_airport',
+          title: 'Chennai International Airport (MAA)',
+          subtitle: 'GST Road, Meenambakkam, Chennai',
+          distance: '',
+          icon: Icons.flight_takeoff_rounded,
+          latitude: 12.9941,
+          longitude: 80.1709,
+        );
+      case 'madurai':
+        return const LocationItem(
+          id: 'mdu_airport',
+          title: 'Madurai International Airport (IXM)',
+          subtitle: 'Airport Road, Avaniyapuram, Madurai',
+          distance: '',
+          icon: Icons.flight_takeoff_rounded,
+          latitude: 9.8345,
+          longitude: 78.0934,
+        );
+      case 'trichy':
+        return const LocationItem(
+          id: 'try_airport',
+          title: 'Trichy International Airport (TRZ)',
+          subtitle: 'Old Tanjore Road, Trichy',
+          distance: '',
+          icon: Icons.flight_takeoff_rounded,
+          latitude: 10.7654,
+          longitude: 78.7097,
+        );
+      case 'salem':
+        return const LocationItem(
+          id: 'slm_airport',
+          title: 'Salem Airport (SXV)',
+          subtitle: 'Kamalapuram, Salem',
+          distance: '',
+          icon: Icons.flight_takeoff_rounded,
+          latitude: 11.7800,
+          longitude: 78.0650,
+        );
+      case 'tirunelveli':
+        return const LocationItem(
+          id: 'ten_airport',
+          title: 'Tuticorin / Thoothukudi Airport (TCR)',
+          subtitle: 'Vagaikulam, Thoothukudi, near Tirunelveli',
+          distance: '',
+          icon: Icons.flight_takeoff_rounded,
+          latitude: 8.7240,
+          longitude: 78.0260,
+        );
+      case 'vellore':
+        return const LocationItem(
+          id: 'vlr_airport',
+          title: 'Vellore Airport (VLR)',
+          subtitle: 'Abdullapuram, Vellore',
+          distance: '',
+          icon: Icons.flight_takeoff_rounded,
+          latitude: 12.9090,
+          longitude: 79.0670,
+        );
+      case 'tiruppur':
+      case 'erode':
+      case 'coimbatore':
+      default:
+        return const LocationItem(
+          id: 'cbe_airport',
+          title: 'Coimbatore International Airport (CJB)',
+          subtitle: 'Civil Aerodrome Post, Peelamedu, Coimbatore',
+          distance: '',
+          icon: Icons.flight_takeoff_rounded,
+          latitude: 11.0300,
+          longitude: 77.0434,
+        );
+    }
   }
 
   /// Popular drop destinations strictly within a 10 km radius of the pickup location

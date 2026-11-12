@@ -4,9 +4,9 @@ import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
-import '../../core/constants/app_strings.dart';
-import '../../providers/auth_provider.dart';
-import '../main_layout_screen.dart';
+import '../../core/localization/language_selector_sheet.dart';
+import '../../core/services/api_service.dart';
+import '../../providers/language_provider.dart';
 import 'otp_screen.dart';
 import 'register_screen.dart';
 
@@ -22,6 +22,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final _usernameController = TextEditingController();
   final _phoneController = TextEditingController();
   bool _isLoading = false;
+  String? _loginErrorBanner;
 
   @override
   void dispose() {
@@ -30,25 +31,74 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
-  void _handleLogin() {
+  void _handleLogin() async {
     if (!_formKey.currentState!.validate()) {
       return;
     }
 
-    // Generate random 4-digit OTP for testing
+    setState(() {
+      _isLoading = true;
+      _loginErrorBanner = null;
+    });
+
+    final phone = _phoneController.text.trim();
+    final name = _usernameController.text.trim();
+
+    // Verify if both name and mobile number match in MySQL database (namma_user_registers)
+    final result = await ApiService.loginUser(phone: phone, name: name);
+
+    if (!mounted) return;
+    setState(() => _isLoading = false);
+
+    if (!result['success']) {
+      final lang = Provider.of<LanguageProvider>(context, listen: false);
+      String errorMsg = result['message'] ?? 'Account not found. Please click register to create a new account.';
+
+      if (result['isNameMismatch'] == true) {
+        errorMsg = lang.isTamil
+            ? 'கொடுக்கப்பட்ட பெயர் இந்த மொபைல் எண்ணுடன் பொருந்தவில்லை! சரியான பெயரை உள்ளிடவும்.'
+            : (result['message'] ?? 'Entered username/name does not match this mobile number account.');
+      } else if (result['isNewUser'] == true) {
+        errorMsg = lang.isTamil
+            ? 'கணக்கு இல்லை! தயவுசெய்து Register செய்து புதிய கணக்கை உருவாக்கவும்.'
+            : (result['message'] ?? 'Account not found. Please click register to create a new account.');
+      }
+
+      setState(() {
+        _loginErrorBanner = errorMsg;
+      });
+      return; // ⛔ Stop navigation, credentials don't match!
+    }
+
+    // Both name and phone match in DB! Generate OTP and navigate to OtpScreen
     final random = Random();
     final generatedOtp = (1000 + random.nextInt(9000)).toString();
+    final token = result['token']?.toString();
+    final userData = result['data'] is Map<String, dynamic>
+        ? result['data'] as Map<String, dynamic>
+        : null;
 
-    // Navigate to OtpScreen with arguments
+    final registeredName = (userData != null &&
+            userData['name'] != null &&
+            userData['name'].toString().isNotEmpty)
+        ? userData['name'].toString()
+        : name;
+
+    // Navigate to OtpScreen with arguments including 30-Day JWT Token
     Navigator.of(context).push(
       PageRouteBuilder(
         transitionDuration: const Duration(milliseconds: 300),
         pageBuilder: (_, animation, secondaryAnimation) => FadeTransition(
           opacity: animation,
           child: OtpScreen(
-            name: _usernameController.text.trim(),
-            phone: _phoneController.text.trim(),
+            name: registeredName,
+            phone: phone,
             generatedOtp: generatedOtp,
+            isRegister: false,
+            email: userData?['email']?.toString(),
+            gender: userData?['gender']?.toString(),
+            dob: userData?['dob']?.toString(),
+            token: token,
           ),
         ),
       ),
@@ -57,6 +107,8 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final lang = Provider.of<LanguageProvider>(context);
+
     return Scaffold(
       backgroundColor: AppColors.background,
       body: SingleChildScrollView(
@@ -65,7 +117,7 @@ class _LoginScreenState extends State<LoginScreen> {
             // Top Yellow Gradient Header
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.fromLTRB(24, 60, 24, 36),
+              padding: const EdgeInsets.fromLTRB(20, 50, 20, 32),
               decoration: const BoxDecoration(
                 gradient: LinearGradient(
                   colors: [
@@ -82,10 +134,17 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
               child: Column(
                 children: [
+                  // Top Row with Language Selector Button
+                  const Align(
+                    alignment: Alignment.topRight,
+                    child: LanguageSelectorButton(),
+                  ),
+                  const SizedBox(height: 8),
+
                   // Namma Taxi Circular Badge
                   Container(
-                    width: 76,
-                    height: 76,
+                    width: 86,
+                    height: 86,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       color: AppColors.white,
@@ -95,17 +154,18 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                       boxShadow: [
                         BoxShadow(
-                          color: Colors.black.withOpacity(0.12),
+                          color: Colors.black.withValues(alpha: 0.15),
                           blurRadius: 12,
                           offset: const Offset(0, 4),
                         ),
                       ],
                     ),
-                    child: const Center(
-                      child: Icon(
-                        Icons.local_taxi_rounded,
-                        size: 38,
-                        color: AppColors.secondaryRed,
+                    child: ClipOval(
+                      child: Image.asset(
+                        'assets/images/app_logo.png',
+                        fit: BoxFit.cover,
+                        width: 86,
+                        height: 86,
                       ),
                     ),
                   ),
@@ -139,7 +199,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   const SizedBox(height: 4),
 
                   Text(
-                    'Welcome to Namma CM Taxi',
+                    lang.tr('welcomeLogin'),
                     style: GoogleFonts.poppins(
                       fontSize: 16,
                       fontWeight: FontWeight.w700,
@@ -150,7 +210,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   const SizedBox(height: 4),
 
                   Text(
-                    'Log in to book quick, affordable & safe rides',
+                    lang.tr('loginSubtitle'),
                     textAlign: TextAlign.center,
                     style: GoogleFonts.inter(
                       fontSize: 12,
@@ -175,7 +235,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   border: Border.all(color: AppColors.border),
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.black.withOpacity(0.04),
+                      color: Colors.black.withValues(alpha: 0.04),
                       blurRadius: 15,
                       offset: const Offset(0, 4),
                     ),
@@ -187,7 +247,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Sign In',
+                        lang.tr('signIn'),
                         style: GoogleFonts.poppins(
                           fontSize: 20,
                           fontWeight: FontWeight.w800,
@@ -196,7 +256,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'Enter your username and registered mobile number',
+                        lang.tr('signInSubtitle'),
                         style: GoogleFonts.inter(
                           fontSize: 12,
                           color: AppColors.textSecondary,
@@ -205,9 +265,55 @@ class _LoginScreenState extends State<LoginScreen> {
 
                       const SizedBox(height: 22),
 
+                      // Warning Banner when Account Not Found (Above Username Text)
+                      if (_loginErrorBanner != null) ...[
+                        Container(
+                          width: double.infinity,
+                          margin: const EdgeInsets.only(bottom: 18),
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFFEBEE),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: AppColors.secondaryRed,
+                              width: 1.5,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: AppColors.secondaryRed.withValues(alpha: 0.08),
+                                blurRadius: 10,
+                                offset: const Offset(0, 3),
+                              ),
+                            ],
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Icon(
+                                Icons.error_outline_rounded,
+                                color: AppColors.secondaryRed,
+                                size: 22,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  _loginErrorBanner!,
+                                  style: GoogleFonts.inter(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.secondaryRed,
+                                    height: 1.35,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+
                       // Username Field
                       Text(
-                        'Username / Name',
+                        lang.tr('usernameOrName'),
                         style: GoogleFonts.poppins(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
@@ -218,8 +324,15 @@ class _LoginScreenState extends State<LoginScreen> {
                       TextFormField(
                         controller: _usernameController,
                         textInputAction: TextInputAction.next,
+                        onChanged: (_) {
+                          if (_loginErrorBanner != null) {
+                            setState(() {
+                              _loginErrorBanner = null;
+                            });
+                          }
+                        },
                         decoration: InputDecoration(
-                          hintText: 'e.g. Karthik Raja',
+                          hintText: lang.tr('usernameHint'),
                           prefixIcon: const Icon(
                             Icons.person_outline_rounded,
                             color: AppColors.primaryYellow,
@@ -229,10 +342,10 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                         validator: (value) {
                           if (value == null || value.trim().isEmpty) {
-                            return 'Please enter your username';
+                            return lang.tr('enterValidUsername');
                           }
                           if (value.trim().length < 3) {
-                            return 'Username must be at least 3 characters';
+                            return lang.tr('usernameMinLength');
                           }
                           return null;
                         },
@@ -242,7 +355,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
                       // Phone Number Field
                       Text(
-                        'Mobile Number',
+                        lang.tr('mobileNumber'),
                         style: GoogleFonts.poppins(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
@@ -257,8 +370,15 @@ class _LoginScreenState extends State<LoginScreen> {
                           FilteringTextInputFormatter.digitsOnly,
                           LengthLimitingTextInputFormatter(10),
                         ],
+                        onChanged: (_) {
+                          if (_loginErrorBanner != null) {
+                            setState(() {
+                              _loginErrorBanner = null;
+                            });
+                          }
+                        },
                         decoration: InputDecoration(
-                          hintText: '10-digit mobile number',
+                          hintText: lang.tr('mobileHint'),
                           prefixIcon: Container(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 10,
@@ -291,13 +411,13 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                         validator: (value) {
                           if (value == null || value.trim().isEmpty) {
-                            return 'Please enter your mobile number';
+                            return lang.tr('enterMobileNumber');
                           }
                           if (value.trim().length != 10) {
-                            return 'Phone number must be exactly 10 digits';
+                            return lang.tr('phoneExactDigits');
                           }
                           if (!RegExp(r'^[6-9]\d{9}$').hasMatch(value.trim())) {
-                            return 'Enter a valid Indian mobile number (starts with 6-9)';
+                            return lang.tr('validIndianNumber');
                           }
                           return null;
                         },
@@ -334,7 +454,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
                                     Text(
-                                      'Get OTP & Login',
+                                      lang.tr('getOtpAndLogin'),
                                       style: GoogleFonts.poppins(
                                         fontSize: 16,
                                         fontWeight: FontWeight.w800,
@@ -364,7 +484,7 @@ class _LoginScreenState extends State<LoginScreen> {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Text(
-                  "Don't have an account? ",
+                  lang.tr('dontHaveAccount'),
                   style: GoogleFonts.inter(
                     fontSize: 13,
                     color: AppColors.textSecondary,
@@ -384,7 +504,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     );
                   },
                   child: Text(
-                    'Sign Up Here',
+                    lang.tr('signUpHere'),
                     style: GoogleFonts.poppins(
                       fontSize: 13,
                       fontWeight: FontWeight.w700,

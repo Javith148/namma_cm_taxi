@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geocoding/geocoding.dart';
@@ -6,6 +7,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:latlong2/latlong.dart' as ll;
 import 'package:provider/provider.dart';
+
 import '../../core/constants/app_colors.dart';
 import '../../core/services/location_service.dart';
 import '../../providers/ride_provider.dart';
@@ -94,11 +96,31 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
     });
 
     try {
-      final geocoding = Geocoding();
-      final placemarks = await geocoding.placemarkFromCoordinates(
+      final webAddress = await LocationService.reverseGeocodeNominatim(
         target.latitude,
         target.longitude,
-      ).timeout(const Duration(seconds: 4));
+      );
+      if (webAddress != null &&
+          webAddress.isNotEmpty &&
+          !webAddress.contains('(') &&
+          mounted) {
+        final parts = webAddress.split(',').map((e) => e.trim()).toList();
+        setState(() {
+          _pinnedAddress = webAddress;
+          _pinnedArea = LocationService.removeWardFromAddress(
+            parts.length > 1 ? parts.skip(1).join(', ') : webAddress,
+          );
+          _isResolvingAddress = false;
+        });
+        return;
+      }
+    } catch (_) {}
+
+    try {
+      final geocoding = Geocoding();
+      final placemarks = await geocoding
+          .placemarkFromCoordinates(target.latitude, target.longitude)
+          .timeout(const Duration(seconds: 4));
 
       if (placemarks.isNotEmpty) {
         final p = placemarks.first;
@@ -119,16 +141,18 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
           primaryParts.add(locality);
         }
 
-        final fullAddress = primaryParts.isNotEmpty
+        final fullAddress = LocationService.removeWardFromAddress(
+          primaryParts.isNotEmpty
             ? primaryParts.join(', ')
-            : '${p.locality ?? 'Chennai'}, ${p.administrativeArea ?? 'Tamil Nadu'}';
+            : '${p.locality ?? 'Chennai'}, ${p.administrativeArea ?? 'Tamil Nadu'}',
+        );
 
         if (mounted) {
           setState(() {
             _pinnedAddress = fullAddress;
-            _pinnedArea =
-                '${p.subLocality ?? p.locality ?? ''} ${p.postalCode ?? ''}'
-                    .trim();
+            _pinnedArea = LocationService.removeWardFromAddress(
+              '${p.subLocality ?? p.locality ?? ''} ${p.postalCode ?? ''}'.trim(),
+            );
             if (_pinnedArea.isEmpty) _pinnedArea = 'Tamil Nadu, India';
             _isResolvingAddress = false;
           });
@@ -156,7 +180,8 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
     if (mounted) {
       setState(() {
         _pinnedAddress =
-            'Pinned Location (${target.latitude.toStringAsFixed(4)}, ${target.longitude.toStringAsFixed(4)})';
+            'Nearest place near ${target.latitude.toStringAsFixed(4)}, '
+            '${target.longitude.toStringAsFixed(4)}';
         _pinnedArea = 'Selected location on map';
         _isResolvingAddress = false;
       });
@@ -242,13 +267,14 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
                 urlTemplate:
                     'https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}',
                 subdomains: const ['0', '1', '2', '3'],
-                fallbackUrl:
-                    'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png',
+                fallbackUrl: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png',
                 userAgentPackageName: 'com.example.nammataxi_user',
                 maxZoom: 20,
                 keepBuffer: 4,
                 panBuffer: 2,
-                tileDisplay: const TileDisplay.fadeIn(duration: Duration(milliseconds: 100)),
+                tileDisplay: const TileDisplay.fadeIn(
+                  duration: Duration(milliseconds: 100),
+                ),
                 errorTileCallback: (tile, error, stackTrace) {},
               ),
             ],
@@ -315,8 +341,9 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
                             width: _isDragging ? 18 : 12,
                             height: 6,
                             decoration: BoxDecoration(
-                              color: Colors.black
-                                  .withOpacity(_isDragging ? 0.15 : 0.35),
+                              color: Colors.black.withOpacity(
+                                _isDragging ? 0.15 : 0.35,
+                              ),
                               borderRadius: BorderRadius.circular(10),
                             ),
                           ),
@@ -378,8 +405,10 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
             right: 0,
             child: SafeArea(
               child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 10,
+                ),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
@@ -602,8 +631,8 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
                                         strokeWidth: 2,
                                         valueColor:
                                             AlwaysStoppedAnimation<Color>(
-                                          AppColors.primaryRed,
-                                        ),
+                                              AppColors.primaryRed,
+                                            ),
                                       ),
                                     ),
                                     const SizedBox(width: 8),
@@ -664,13 +693,22 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
                         onPressed: _isResolvingAddress
                             ? null
                             : () {
-                                final rideProvider =
-                                    Provider.of<RideProvider>(context,
-                                        listen: false);
+                                final rideProvider = Provider.of<RideProvider>(
+                                  context,
+                                  listen: false,
+                                );
                                 if (widget.isPickup) {
-                                  rideProvider.setPickup(_pinnedAddress);
+                                  rideProvider.setPickup(
+                                    _pinnedAddress,
+                                    lat: _cameraTarget.latitude,
+                                    lng: _cameraTarget.longitude,
+                                  );
                                 } else {
-                                  rideProvider.setDrop(_pinnedAddress);
+                                  rideProvider.setDrop(
+                                    _pinnedAddress,
+                                    lat: _cameraTarget.latitude,
+                                    lng: _cameraTarget.longitude,
+                                  );
                                 }
                                 Navigator.pop(context, _pinnedAddress);
                               },

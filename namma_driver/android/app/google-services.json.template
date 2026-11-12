@@ -1,0 +1,29 @@
+// ============================================================================
+// 🚕 NAMMA DRIVER - FIREBASE GOOGLE SERVICES CONFIGURATION TEMPLATE
+// ============================================================================
+// HOW TO USE:
+// 1. Go to Firebase Console (https://console.firebase.google.com)
+// 2. Add an Android app with package name: com.nammacmtaxi.namma_driver
+// 3. Download "google-services.json"
+// 4. Place it in this exact folder:
+//    c:\flutter project\namma_driver\android\app\google-services.json
+// ============================================================================
+{
+  "project_info": {
+    "project_number": "YOUR_FIREBASE_PROJECT_NUMBER",
+    "project_id": "namma-taxi-project",
+    "storage_bucket": "namma-taxi-project.appspot.com"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:YOUR_FIREBASE_PROJECT_NUMBER:android:YOUR_APP_ID",
+        "android_client_info": {
+          "package_name": "com.nammacmtaxi.namma_driver"
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
+

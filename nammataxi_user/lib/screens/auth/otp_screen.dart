@@ -1,3 +1,4 @@
+import '../../core/services/notification_service.dart';
 import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
@@ -5,9 +6,10 @@ import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
-import '../../core/constants/app_strings.dart';
 import '../../providers/auth_provider.dart';
 import '../main_layout_screen.dart';
+import '../../providers/language_provider.dart';
+import '../../core/localization/language_selector_sheet.dart';
 
 class OtpScreen extends StatefulWidget {
   final String name;
@@ -17,6 +19,7 @@ class OtpScreen extends StatefulWidget {
   final String? email;
   final String? gender;
   final String? dob;
+  final String? token;
 
   const OtpScreen({
     super.key,
@@ -27,6 +30,7 @@ class OtpScreen extends StatefulWidget {
     this.email,
     this.gender,
     this.dob,
+    this.token,
   });
 
   @override
@@ -43,12 +47,54 @@ class _OtpScreenState extends State<OtpScreen> {
   bool _isVerifying = false;
   int _resendTimerSeconds = 30;
   Timer? _timer;
+  Timer? _notificationDelayTimer;
 
   @override
   void initState() {
     super.initState();
     _currentOtp = widget.generatedOtp;
+    NotificationService.instance.latestCopiedOtp.addListener(_onCopiedOtpReceived);
     _startResendTimer();
+
+    // ⏱️ Wait 3 seconds after entering the OTP page, then trigger push notification!
+    _scheduleOtpNotification(_currentOtp);
+  }
+
+  void _scheduleOtpNotification(String otp) {
+    _notificationDelayTimer?.cancel();
+    _notificationDelayTimer = Timer(const Duration(seconds: 3), () {
+      if (mounted) {
+        NotificationService.instance.sendOtpPushNotification(
+          otp: otp,
+          phone: widget.phone,
+          appName: 'Namma Taxi',
+        );
+      }
+    });
+  }
+
+  void _onCopiedOtpReceived() {
+    final otp = NotificationService.instance.latestCopiedOtp.value;
+    if (otp != null && otp.isNotEmpty && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Row(
+            children: [
+              const Icon(Icons.check_circle_rounded, color: Colors.white, size: 20),
+              const SizedBox(width: 8),
+              Text(
+                '📋 OTP ($otp) Copied to Clipboard!',
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+            ],
+          ),
+          backgroundColor: Colors.green.shade700,
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 2),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        ),
+      );
+    }
   }
 
   void _startResendTimer() {
@@ -65,6 +111,8 @@ class _OtpScreenState extends State<OtpScreen> {
 
   @override
   void dispose() {
+    _notificationDelayTimer?.cancel();
+    NotificationService.instance.latestCopiedOtp.removeListener(_onCopiedOtpReceived);
     _timer?.cancel();
     for (var controller in _controllers) {
       controller.dispose();
@@ -83,20 +131,21 @@ class _OtpScreenState extends State<OtpScreen> {
       _errorMessage = null;
     });
 
-    // Handle 4-digit paste in any box
-    if (value.length >= 4) {
-      final digits = value.replaceAll(RegExp(r'\D'), '');
-      if (digits.length >= 4) {
-        for (int i = 0; i < 4; i++) {
-          _controllers[i].text = digits[i];
-        }
-        _focusNodes[3].unfocus();
-        _verifyOtp();
-        return;
+    final digits = value.replaceAll(RegExp(r'\D'), '');
+
+    // 1. Handle 4-digit paste or Android Keyboard Autofill
+    if (digits.length >= 4) {
+      for (int i = 0; i < 4; i++) {
+        _controllers[i].text = digits[i];
       }
+      FocusScope.of(context).unfocus();
+      Future.microtask(() => _verifyOtp());
+      return;
     }
 
-    if (value.isNotEmpty) {
+    // 2. Handle single digit input
+    if (digits.isNotEmpty) {
+      _controllers[index].text = digits[digits.length - 1];
       if (index < 3) {
         _focusNodes[index + 1].requestFocus();
       } else {
@@ -105,6 +154,8 @@ class _OtpScreenState extends State<OtpScreen> {
           Future.microtask(() => _verifyOtp());
         }
       }
+    } else {
+      _controllers[index].clear();
     }
   }
 
@@ -129,6 +180,7 @@ class _OtpScreenState extends State<OtpScreen> {
   void _resendNewOtp() {
     final random = Random();
     final newOtp = (1000 + random.nextInt(9000)).toString();
+
     setState(() {
       _currentOtp = newOtp;
       _errorMessage = null;
@@ -137,7 +189,12 @@ class _OtpScreenState extends State<OtpScreen> {
       controller.clear();
     }
     _focusNodes[0].requestFocus();
+
+    // ⏱️ Wait 3 seconds, then send Resent OTP notification!
+    _scheduleOtpNotification(newOtp);
     _startResendTimer();
+
+    final lang = Provider.of<LanguageProvider>(context, listen: false);
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -147,7 +204,7 @@ class _OtpScreenState extends State<OtpScreen> {
             const SizedBox(width: 10),
             Expanded(
               child: Text(
-                'New OTP generated: $_currentOtp',
+                '${lang.tr('newOtpGenerated')} $_currentOtp',
                 style: GoogleFonts.inter(fontWeight: FontWeight.w600),
               ),
             ),
@@ -164,18 +221,19 @@ class _OtpScreenState extends State<OtpScreen> {
   Future<void> _verifyOtp() async {
     if (_isVerifying) return;
 
+    final lang = Provider.of<LanguageProvider>(context, listen: false);
     final entered = _enteredOtp;
 
     if (entered.length < 4) {
       setState(() {
-        _errorMessage = 'Please enter all 4 digits of the OTP';
+        _errorMessage = lang.tr('enterAllDigits');
       });
       return;
     }
 
     if (entered != _currentOtp) {
       setState(() {
-        _errorMessage = 'Invalid OTP! Please enter the correct 4-digit code.';
+        _errorMessage = lang.tr('invalidOtp');
       });
       HapticFeedback.vibrate();
       return;
@@ -198,6 +256,7 @@ class _OtpScreenState extends State<OtpScreen> {
                 email: widget.email,
                 gender: widget.gender ?? 'Not specified',
                 dob: widget.dob ?? '',
+                token: widget.token,
               )
               .timeout(const Duration(milliseconds: 1000));
         } else {
@@ -205,6 +264,10 @@ class _OtpScreenState extends State<OtpScreen> {
               .login(
                 name: widget.name,
                 phone: widget.phone,
+                email: widget.email,
+                gender: widget.gender,
+                dob: widget.dob,
+                token: widget.token,
               )
               .timeout(const Duration(milliseconds: 1000));
         }
@@ -224,8 +287,12 @@ class _OtpScreenState extends State<OtpScreen> {
             Expanded(
               child: Text(
                 widget.isRegister
-                    ? 'Welcome, ${widget.name}! Account created successfully.'
-                    : 'Welcome, ${widget.name}! Login successful.',
+                    ? (lang.isTamil
+                        ? 'வணக்கம், ${widget.name}! கணக்கு வெற்றிகரமாக உருவாக்கப்பட்டது.'
+                        : 'Welcome, ${widget.name}! Account created successfully.')
+                    : (lang.isTamil
+                        ? 'வணக்கம், ${widget.name}! உள்நுழைவு வெற்றிகரமாக முடிந்தது.'
+                        : 'Welcome, ${widget.name}! Login successful.'),
                 style: GoogleFonts.inter(
                   fontWeight: FontWeight.w700,
                   color: Colors.black,
@@ -250,6 +317,8 @@ class _OtpScreenState extends State<OtpScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final lang = Provider.of<LanguageProvider>(context);
+
     return Scaffold(
       backgroundColor: AppColors.background,
       body: SingleChildScrollView(
@@ -258,7 +327,7 @@ class _OtpScreenState extends State<OtpScreen> {
             // Top Yellow Gradient Header
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.fromLTRB(20, 54, 20, 32),
+              padding: const EdgeInsets.fromLTRB(20, 50, 20, 32),
               decoration: const BoxDecoration(
                 gradient: LinearGradient(
                   colors: [
@@ -275,10 +344,20 @@ class _OtpScreenState extends State<OtpScreen> {
               ),
               child: Column(
                 children: [
-                  // Top Row with Back Button
-                
+                  // Top Row with Back Button & Language Selector Button
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Material(
+                        color: Colors.white.withValues(alpha: 0.92),
+                        shape: const CircleBorder(),
+                       
+                      ),
+                      const LanguageSelectorButton(),
+                    ],
+                  ),
 
-                  const SizedBox(height: 18),
+                  const SizedBox(height: 8),
 
                   // Circular Key Icon
                   Container(
@@ -293,7 +372,7 @@ class _OtpScreenState extends State<OtpScreen> {
                       ),
                       boxShadow: [
                         BoxShadow(
-                          color: Colors.black.withOpacity(0.12),
+                          color: Colors.black.withValues(alpha: 0.12),
                           blurRadius: 12,
                           offset: const Offset(0, 4),
                         ),
@@ -311,7 +390,7 @@ class _OtpScreenState extends State<OtpScreen> {
                   const SizedBox(height: 14),
 
                   Text(
-                    'OTP Verification',
+                    lang.tr('otpVerification'),
                     style: GoogleFonts.poppins(
                       fontSize: 22,
                       fontWeight: FontWeight.w900,
@@ -323,7 +402,7 @@ class _OtpScreenState extends State<OtpScreen> {
                   const SizedBox(height: 6),
 
                   Text(
-                    'Enter the 4-digit code sent to',
+                    lang.tr('enterCodeSentTo'),
                     textAlign: TextAlign.center,
                     style: GoogleFonts.inter(
                       fontSize: 13,
@@ -379,7 +458,9 @@ class _OtpScreenState extends State<OtpScreen> {
                 child: Column(
                   children: [
                     Text(
-                      'Enter 4-Digit Verification Code',
+                      lang.isTamil
+                          ? '4-இலக்க சரிபார்ப்புக் குறியீட்டை உள்ளிடவும்'
+                          : 'Enter 4-Digit Verification Code',
                       style: GoogleFonts.poppins(
                         fontSize: 14,
                         fontWeight: FontWeight.w600,
@@ -389,77 +470,85 @@ class _OtpScreenState extends State<OtpScreen> {
 
                     const SizedBox(height: 20),
 
-                    // 4 Digit Boxes
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                      children: List.generate(4, (index) {
-                        final isFilled =
-                            _controllers[index].text.isNotEmpty;
-                        final hasError = _errorMessage != null;
+                    // 4 Digit Boxes with Android & iOS Keyboard Autofill
+                    AutofillGroup(
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                        children: List.generate(4, (index) {
+                          final isFilled =
+                              _controllers[index].text.isNotEmpty;
+                          final hasError = _errorMessage != null;
 
-                        return SizedBox(
-                          width: 58,
-                          height: 64,
-                          child: RawKeyboardListener(
-                            focusNode: FocusNode(), // auxiliary listener
-                            onKey: (event) {
-                              if (event is RawKeyDownEvent &&
-                                  event.logicalKey ==
-                                      LogicalKeyboardKey.backspace) {
-                                _handleBackspace(index);
-                              }
-                            },
-                            child: TextFormField(
-                              controller: _controllers[index],
-                              focusNode: _focusNodes[index],
-                              keyboardType: TextInputType.number,
-                              textAlign: TextAlign.center,
-                              cursorColor: AppColors.secondaryRed,
-                              maxLength: 1,
-                              inputFormatters: [
-                                FilteringTextInputFormatter.digitsOnly,
-                              ],
-                              style: GoogleFonts.poppins(
-                                fontSize: 24,
-                                fontWeight: FontWeight.w800,
-                                color: hasError
-                                    ? AppColors.error
-                                    : AppColors.textPrimary,
-                              ),
-                              decoration: InputDecoration(
-                                counterText: '',
-                                contentPadding: EdgeInsets.zero,
-                                filled: true,
-                                fillColor: isFilled
-                                    ? AppColors.yellowLight
-                                    : AppColors.background,
-                                enabledBorder: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(16),
-                                  borderSide: BorderSide(
-                                    color: hasError
-                                        ? AppColors.error
-                                        : isFilled
-                                            ? AppColors.primaryYellow
-                                            : AppColors.border,
-                                    width: isFilled || hasError ? 2 : 1,
+                          return SizedBox(
+                            width: 58,
+                            height: 64,
+                            child: RawKeyboardListener(
+                              focusNode: FocusNode(), // auxiliary listener
+                              onKey: (event) {
+                                if (event is RawKeyDownEvent &&
+                                    event.logicalKey ==
+                                        LogicalKeyboardKey.backspace) {
+                                  _handleBackspace(index);
+                                }
+                              },
+                              child: TextFormField(
+                                controller: _controllers[index],
+                                focusNode: _focusNodes[index],
+                                keyboardType: TextInputType.number,
+                                autofillHints: index == 0
+                                    ? const [AutofillHints.oneTimeCode]
+                                    : null,
+                                textAlign: TextAlign.center,
+                                cursorColor: AppColors.secondaryRed,
+                                maxLength: index == 0 ? 4 : 1,
+                                inputFormatters: [
+                                  FilteringTextInputFormatter.digitsOnly,
+                                ],
+                                style: GoogleFonts.poppins(
+                                  fontSize: 24,
+                                  fontWeight: FontWeight.w800,
+                                  color: hasError
+                                      ? AppColors.error
+                                      : AppColors.textPrimary,
+                                ),
+                                decoration: InputDecoration(
+                                  counterText: '',
+                                  contentPadding: EdgeInsets.zero,
+                                  filled: true,
+                                  fillColor: isFilled
+                                      ? AppColors.yellowLight
+                                      : AppColors.background,
+                                  enabledBorder: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(16),
+                                    borderSide: BorderSide(
+                                      color: hasError
+                                          ? AppColors.error
+                                          : isFilled
+                                              ? AppColors.primaryYellow
+                                              : AppColors.border,
+                                      width: isFilled || hasError ? 2 : 1,
+                                    ),
+                                  ),
+                                  focusedBorder: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(16),
+                                    borderSide: BorderSide(
+                                      color: hasError
+                                          ? AppColors.error
+                                          : AppColors.secondaryRed,
+                                      width: 2,
+                                    ),
                                   ),
                                 ),
-                                focusedBorder: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(16),
-                                  borderSide: BorderSide(
-                                    color: hasError
-                                        ? AppColors.error
-                                        : AppColors.secondaryRed,
-                                    width: 2,
-                                  ),
-                                ),
+                                onChanged: (val) => _handleOtpChange(index, val),
                               ),
-                              onChanged: (val) => _handleOtpChange(index, val),
                             ),
-                          ),
-                        );
-                      }),
+                          );
+                        }),
+                      ),
                     ),
+
+                    const SizedBox(height: 14),
+
 
                     // Error Message Display
                     if (_errorMessage != null) ...[
@@ -531,8 +620,12 @@ class _OtpScreenState extends State<OtpScreen> {
                                 children: [
                                   Text(
                                     widget.isRegister
-                                        ? 'Verify & Create Account'
-                                        : 'Verify & Proceed',
+                                        ? (lang.isTamil
+                                            ? 'சரிபார்த்து கணக்கை உருவாக்கவும்'
+                                            : 'Verify & Create Account')
+                                        : (lang.isTamil
+                                            ? 'சரிபார்த்து தொடரவும்'
+                                            : 'Verify & Proceed'),
                                     style: GoogleFonts.poppins(
                                       fontSize: 16,
                                       fontWeight: FontWeight.w800,
@@ -557,7 +650,7 @@ class _OtpScreenState extends State<OtpScreen> {
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         Text(
-                          "Didn't receive code? ",
+                          lang.tr('didntReceiveOtp'),
                           style: GoogleFonts.inter(
                             fontSize: 13,
                             color: AppColors.textSecondary,
@@ -565,7 +658,9 @@ class _OtpScreenState extends State<OtpScreen> {
                         ),
                         if (_resendTimerSeconds > 0)
                           Text(
-                            'Resend in ${_resendTimerSeconds}s',
+                            lang.isTamil
+                                ? '$_resendTimerSeconds விநாடிகளில்'
+                                : 'Resend in ${_resendTimerSeconds}s',
                             style: GoogleFonts.poppins(
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
@@ -576,7 +671,7 @@ class _OtpScreenState extends State<OtpScreen> {
                           GestureDetector(
                             onTap: _resendNewOtp,
                             child: Text(
-                              'Resend OTP',
+                              lang.tr('resendCode'),
                               style: GoogleFonts.poppins(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w800,
@@ -604,8 +699,12 @@ class _OtpScreenState extends State<OtpScreen> {
               ),
               label: Text(
                 widget.isRegister
-                    ? 'Edit Registration Details'
-                    : 'Change Username or Mobile Number',
+                    ? (lang.isTamil
+                        ? 'பதிவு விவரங்களைத் திருத்தவும்'
+                        : 'Edit Registration Details')
+                    : (lang.isTamil
+                        ? 'பெயர் அல்லது மொபைல் எண்ணை மாற்றவும்'
+                        : 'Change Username or Mobile Number'),
                 style: GoogleFonts.poppins(
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
@@ -614,124 +713,7 @@ class _OtpScreenState extends State<OtpScreen> {
               ),
             ),
 
-            const SizedBox(height: 36),
-              // Testing Demo OTP Banner (Prominently displayed as requested)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: AppColors.yellowLight,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(
-                    color: AppColors.primaryYellow,
-                    width: 1.5,
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppColors.primaryYellow.withOpacity(0.15),
-                      blurRadius: 10,
-                      offset: const Offset(0, 3),
-                    ),
-                  ],
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: const BoxDecoration(
-                        color: AppColors.primaryYellow,
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.pin_rounded,
-                        color: Colors.black,
-                        size: 20,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Text(
-                                'TESTING OTP: ',
-                                style: GoogleFonts.poppins(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.textPrimary,
-                                ),
-                              ),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: AppColors.secondaryRed,
-                                  borderRadius: BorderRadius.circular(6),
-                                ),
-                                child: Text(
-                                  _currentOtp,
-                                  style: GoogleFonts.poppins(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w900,
-                                    color: Colors.white,
-                                    letterSpacing: 2,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            'Use this code to verify & test login',
-                            style: GoogleFonts.inter(
-                              fontSize: 11,
-                              color: AppColors.textSecondary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    // Tap to Auto-Fill Button
-                    TextButton.icon(
-                      onPressed: _fillTestingOtp,
-                      style: TextButton.styleFrom(
-                        backgroundColor: AppColors.white,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 6,
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          side: const BorderSide(
-                            color: AppColors.primaryYellow,
-                          ),
-                        ),
-                      ),
-                      icon: const Icon(
-                        Icons.flash_on_rounded,
-                        size: 16,
-                        color: AppColors.secondaryRed,
-                      ),
-                      label: Text(
-                        'Auto Fill',
-                        style: GoogleFonts.poppins(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.textPrimary,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-
+        
           ],
         ),
       ),

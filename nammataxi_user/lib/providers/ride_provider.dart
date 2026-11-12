@@ -1,26 +1,38 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+
+import '../core/constants/app_config.dart';
+import '../core/services/location_service.dart';
+import '../models/location_item.dart';
 import '../models/vehicle_model.dart';
 
 enum BookingState { idle, searching, confirmed, completed }
 
 class RideProvider with ChangeNotifier {
   String _selectedCategory = 'Daily Ride';
-  String _pickupLocation = '100 Feet Road, Vadapalani, Chennai';
-  String _dropLocation = 'Express Avenue Mall, Royapettah';
-  
-  double? _pickupLat = 13.0524;
-  double? _pickupLng = 80.2120;
-  double? _dropLat = 13.0587;
-  double? _dropLng = 80.2641;
-  double? _currentLat = 13.0524;
-  double? _currentLng = 80.2120;
-  String _currentCity = 'Chennai';
-  
+  String _pickupLocation = '';
+  String _dropLocation = '';
+
+  double? _pickupLat;
+  double? _pickupLng;
+  double? _dropLat;
+  double? _dropLng;
+  double? _currentLat = AppConfig.defaultLatitude;
+  double? _currentLng = AppConfig.defaultLongitude;
+  String _currentCity = AppConfig.defaultCity;
+
   late VehicleModel _selectedVehicle;
+  bool _hasSelectedVehicle = false;
+  double? _routeDistanceKm;
+  bool _isCalculatingRouteDistance = false;
   final List<VehicleModel> _vehicles = VehicleModel.dummyVehicles;
-  
+
+  static const String _googleMapsApiKey = AppConfig.googleMapsApiKey;
+
   String _paymentMethod = 'UPI (GPay / PhonePe)';
   BookingState _bookingState = BookingState.idle;
 
@@ -50,6 +62,8 @@ class RideProvider with ChangeNotifier {
   double? get currentLat => _currentLat;
   double? get currentLng => _currentLng;
   String get currentCity => _currentCity;
+  bool get hasSelectedVehicle => _hasSelectedVehicle;
+
   VehicleModel get selectedVehicle {
     final all = vehicles;
     return all.firstWhere(
@@ -57,21 +71,31 @@ class RideProvider with ChangeNotifier {
       orElse: () => all.first,
     );
   }
+
   List<VehicleModel> get vehicles => VehicleModel.dummyVehicles;
   String get paymentMethod => _paymentMethod;
   BookingState get bookingState => _bookingState;
   bool get isLocationPermissionGranted => _isLocationPermissionGranted;
   bool get isDetectingLocation => _isDetectingLocation;
+  bool get isCalculatingRouteDistance => _isCalculatingRouteDistance;
 
-  // Calculates real trip distance between pickup point and drop destination
+  // Calculates real road-trip distance using Google/OSRM route data.
   double get tripDistanceKm {
-    if (_pickupLat == null || _pickupLng == null || _dropLat == null || _dropLng == null) {
-      return 3.8; // Default initial distance (< 4km)
+    if (_pickupLat == null ||
+        _pickupLng == null ||
+        _dropLat == null ||
+        _dropLng == null) {
+      return 0.0;
     }
+    if (_routeDistanceKm != null) {
+      return double.parse(_routeDistanceKm!.toStringAsFixed(1));
+    }
+
     const double r = 6371.0;
     final double dLat = (_dropLat! - _pickupLat!) * math.pi / 180.0;
     final double dLon = (_dropLng! - _pickupLng!) * math.pi / 180.0;
-    final double a = math.sin(dLat / 2) * math.sin(dLat / 2) +
+    final double a =
+        math.sin(dLat / 2) * math.sin(dLat / 2) +
         math.cos(_pickupLat! * math.pi / 180.0) *
             math.cos(_dropLat! * math.pi / 180.0) *
             math.sin(dLon / 2) *
@@ -162,12 +186,15 @@ class RideProvider with ChangeNotifier {
   void setCurrentCoordinates(double lat, double lng, {String? city}) {
     _currentLat = lat;
     _currentLng = lng;
-    if (city != null && city.trim().isNotEmpty) {
-      _currentCity = city.trim();
-    }
+    final detected = LocationItem.getCityNameFromCoordinates(
+      lat,
+      lng,
+      fallbackCity: (city != null && city.trim().isNotEmpty) ? city : _currentCity,
+    );
+    _currentCity = detected;
     notifyListeners();
   }
-  
+
   String get driverName {
     if (selectedVehicle.id == 'auto') return 'Suresh Kumar';
     if (selectedVehicle.id == 'bike') return 'Karthik Raja';
@@ -202,6 +229,7 @@ class RideProvider with ChangeNotifier {
 
   void selectVehicle(VehicleModel vehicle) {
     _selectedVehicle = vehicle;
+    _hasSelectedVehicle = true;
     notifyListeners();
   }
 
@@ -210,8 +238,24 @@ class RideProvider with ChangeNotifier {
     if (lat != null && lng != null) {
       _pickupLat = lat;
       _pickupLng = lng;
+      _currentLat = lat;
+      _currentLng = lng;
+      final detected = LocationItem.getCityNameFromCoordinates(
+        lat,
+        lng,
+        fallbackCity: _currentCity,
+      );
+      if (detected.isNotEmpty) {
+        _currentCity = detected;
+      }
+    } else if (location.isNotEmpty) {
+      final detected = LocationService.extractCityFromAddress(location);
+      if (detected.isNotEmpty) {
+        _currentCity = detected;
+      }
     }
     notifyListeners();
+    _refreshRouteDistance();
   }
 
   void setDrop(String location, {double? lat, double? lng}) {
@@ -219,8 +263,84 @@ class RideProvider with ChangeNotifier {
     if (lat != null && lng != null) {
       _dropLat = lat;
       _dropLng = lng;
+    } else {
+      _dropLat = null;
+      _dropLng = null;
     }
+    _routeDistanceKm = null;
     notifyListeners();
+    _refreshRouteDistance();
+  }
+
+  Future<void> _refreshRouteDistance() async {
+    if (_pickupLat == null ||
+        _pickupLng == null ||
+        _dropLat == null ||
+        _dropLng == null) {
+      return;
+    }
+
+    _isCalculatingRouteDistance = true;
+    notifyListeners();
+
+    double? routeDistance;
+
+    if (!_googleMapsApiKey.contains('DemoMapsPlatformKey')) {
+      try {
+        final uri = Uri.parse(
+          'https://maps.googleapis.com/maps/api/directions/json'
+          '?origin=$_pickupLat,$_pickupLng'
+          '&destination=$_dropLat,$_dropLng'
+          '&mode=driving&key=$_googleMapsApiKey',
+        );
+        final response = await _getJson(uri);
+        final routes = response['routes'] as List<dynamic>?;
+        if (routes != null && routes.isNotEmpty) {
+          final legs = routes.first['legs'] as List<dynamic>?;
+          final meters = legs?.first['distance']?['value'];
+          if (meters is num) routeDistance = meters / 1000;
+        }
+      } catch (_) {
+        routeDistance = null;
+      }
+    }
+
+    if (routeDistance == null) {
+      try {
+        final uri = Uri.parse(
+          'https://router.project-osrm.org/route/v1/driving/'
+          '$_pickupLng,$_pickupLat;$_dropLng,$_dropLat'
+          '?overview=false&steps=false',
+        );
+        final response = await _getJson(uri);
+        final routes = response['routes'] as List<dynamic>?;
+        final meters = routes != null && routes.isNotEmpty
+            ? routes.first['distance']
+            : null;
+        if (meters is num) routeDistance = meters / 1000;
+      } catch (_) {
+        routeDistance = null;
+      }
+    }
+
+    if (routeDistance != null) {
+      _routeDistanceKm = routeDistance;
+    }
+    _isCalculatingRouteDistance = false;
+    notifyListeners();
+  }
+
+  Future<Map<String, dynamic>> _getJson(Uri uri) async {
+    final client = HttpClient();
+    client.connectionTimeout = const Duration(seconds: 8);
+    final request = await client.getUrl(uri);
+    final response = await request.close().timeout(const Duration(seconds: 10));
+    final body = await response.transform(utf8.decoder).join();
+    client.close(force: true);
+    if (response.statusCode != 200) {
+      throw Exception('Route request failed: ${response.statusCode}');
+    }
+    return jsonDecode(body) as Map<String, dynamic>;
   }
 
   void setPaymentMethod(String method) {

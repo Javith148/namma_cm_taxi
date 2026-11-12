@@ -1,0 +1,333 @@
+import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
+import '../constants/api_constants.dart';
+import 'storage_service.dart';
+
+class ApiService {
+  ApiService._();
+  static final ApiService instance = ApiService._();
+
+  static Dio? _dioInstance;
+
+  /// Returns the configured Dio client with Base URL, headers & timeout
+  static Dio get dio {
+    _dioInstance ??= Dio(
+      BaseOptions(
+        baseUrl: ApiConstants.baseUrl,
+        connectTimeout: ApiConstants.connectTimeout,
+        receiveTimeout: ApiConstants.receiveTimeout,
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+          'ngrok-skip-browser-warning': 'true',
+        },
+      ),
+    )..interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) async {
+            // Auto attach 30-Day JWT Bearer token if present
+            try {
+              final token = await StorageService().getToken();
+              if (token != null && token.isNotEmpty) {
+                options.headers['Authorization'] = 'Bearer $token';
+              }
+              final phone = await StorageService().getActivePhone();
+              if (phone != null && phone.isNotEmpty) {
+                options.headers['X-User-Phone'] = phone;
+              }
+            } catch (_) {}
+
+            debugPrint('🌐 [DIO Request] ${options.method} -> ${options.uri}');
+            debugPrint('📦 [DIO Body] ${options.data}');
+            return handler.next(options);
+          },
+          onResponse: (response, handler) {
+            debugPrint('✅ [DIO Response ${response.statusCode}] <- ${response.requestOptions.uri}');
+            return handler.next(response);
+          },
+          onError: (DioException e, handler) {
+            debugPrint('❌ [DIO Error ${e.response?.statusCode}] ${e.message}');
+            return handler.next(e);
+          },
+        ),
+      );
+    return _dioInstance!;
+  }
+
+  /// 1. Register User in MySQL Database via Laravel API + Save 30-Day JWT Token
+  /// Endpoint: POST /api/register
+  static Future<Map<String, dynamic>> registerUser({
+    required String name,
+    required String phone,
+    String? email,
+    required String gender,
+    required String dob,
+  }) async {
+    try {
+      final response = await dio.post(
+        ApiConstants.register,
+        data: {
+          'name': name.trim(),
+          'phone': phone.trim(),
+          'email': email?.trim(),
+          'gender': gender.trim(),
+          'dob': dob.trim(),
+        },
+      );
+
+      final isSuccess = response.statusCode == 200 || response.statusCode == 201;
+      final data = response.data is Map<String, dynamic>
+          ? response.data as Map<String, dynamic>
+          : <String, dynamic>{};
+
+      // Persist 30-Day JWT Token
+      final token = data['token']?.toString();
+      if (token != null && token.isNotEmpty) {
+        await StorageService().saveToken(token);
+        debugPrint('🔑 [JWT 30-Day Token Saved]: ${token.substring(0, 20)}...');
+      }
+
+      return {
+        'success': isSuccess,
+        'statusCode': response.statusCode,
+        'message': data['message'] ?? 'User registered successfully',
+        'token': token,
+        'expiresIn': data['expires_in'] ?? '30 days',
+        'data': data['data'],
+      };
+    } on DioException catch (e) {
+      debugPrint('DioException in registerUser: ${e.message}');
+      final responseData = e.response?.data;
+      String errorMessage = 'Failed to connect to server';
+      bool isDuplicatePhone = false;
+      Map<String, dynamic>? errors;
+
+      if (responseData is Map) {
+        if (responseData['message'] != null) {
+          errorMessage = responseData['message'].toString();
+        }
+        if (responseData['isDuplicatePhone'] == true) {
+          isDuplicatePhone = true;
+        }
+        if (responseData['errors'] is Map) {
+          errors = Map<String, dynamic>.from(responseData['errors'] as Map);
+          if (errors.containsKey('phone')) {
+            isDuplicatePhone = true;
+          }
+        }
+      }
+
+      return {
+        'success': false,
+        'statusCode': e.response?.statusCode ?? 500,
+        'error': errorMessage,
+        'message': errorMessage,
+        'isDuplicatePhone': isDuplicatePhone,
+        'errors': errors,
+      };
+    } catch (e) {
+      debugPrint('Unexpected error in registerUser: $e');
+      return {
+        'success': false,
+        'statusCode': 500,
+        'error': e.toString(),
+      };
+    }
+  }
+
+  /// 2. User Login with Phone Number & Name -> Receive 30-Day JWT Token
+  /// Endpoint: POST /api/login
+  static Future<Map<String, dynamic>> loginUser({
+    required String phone,
+    required String name,
+  }) async {
+    try {
+      final response = await dio.post(
+        ApiConstants.login,
+        data: {
+          'phone': phone.trim(),
+          'name': name.trim(),
+        },
+      );
+
+      final isSuccess = response.statusCode == 200;
+      final data = response.data is Map<String, dynamic>
+          ? response.data as Map<String, dynamic>
+          : <String, dynamic>{};
+
+      final token = data['token']?.toString();
+      if (token != null && token.isNotEmpty) {
+        await StorageService().saveToken(token);
+        debugPrint('🔑 [JWT 30-Day Login Token Saved]: ${token.substring(0, 20)}...');
+      }
+
+      return {
+        'success': isSuccess,
+        'message': data['message'] ?? 'Login successful',
+        'token': token,
+        'expiresIn': data['expires_in'] ?? '30 days',
+        'data': data['data'],
+      };
+    } on DioException catch (e) {
+      debugPrint('DioException in loginUser: ${e.message}');
+      final responseData = e.response?.data;
+      String errorMessage = 'Failed to connect to server';
+      bool isNewUser = false;
+      bool isNameMismatch = false;
+
+      if (responseData is Map) {
+        if (responseData['message'] != null) {
+          errorMessage = responseData['message'].toString();
+        }
+        if (responseData['isNewUser'] == true) {
+          isNewUser = true;
+        }
+        if (responseData['isNameMismatch'] == true) {
+          isNameMismatch = true;
+        }
+      }
+
+      return {
+        'success': false,
+        'statusCode': e.response?.statusCode ?? 500,
+        'isNewUser': isNewUser,
+        'isNameMismatch': isNameMismatch,
+        'message': errorMessage,
+        'error': errorMessage,
+      };
+    } catch (e) {
+      return {'success': false, 'error': e.toString(), 'message': e.toString()};
+    }
+  }
+
+  /// 3. Fetch all registered users
+  /// Endpoint: GET /api/users
+  static Future<List<dynamic>> getUsers() async {
+    try {
+      final response = await dio.get(ApiConstants.users);
+      if (response.statusCode == 200 && response.data is Map) {
+        return (response.data['data'] as List<dynamic>?) ?? [];
+      }
+      return [];
+    } catch (e) {
+      debugPrint('Error fetching users: $e');
+      return [];
+    }
+  }
+
+  /// 4. Health check for server connection
+  /// Endpoint: GET /api/check
+  static Future<bool> isServerOnline() async {
+    try {
+      final response = await dio.get(ApiConstants.check);
+      return response.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 5. Fetch Authenticated User Profile via 30-Day JWT Token
+  /// Endpoint: GET /api/profile
+  static Future<Map<String, dynamic>> getProfile({String? phone}) async {
+    try {
+      final queryParams = <String, dynamic>{};
+      if (phone != null && phone.isNotEmpty) {
+        queryParams['phone'] = phone.trim();
+      }
+
+      final response = await dio.get(
+        ApiConstants.profile,
+        queryParameters: queryParams.isNotEmpty ? queryParams : null,
+      );
+
+      final rawData = response.data;
+      final Map<String, dynamic> data = (rawData is Map)
+          ? Map<String, dynamic>.from(rawData)
+          : <String, dynamic>{};
+
+      if (response.statusCode == 200 && data['data'] != null) {
+        final token = data['token']?.toString();
+        if (token != null && token.isNotEmpty) {
+          await StorageService().saveToken(token);
+        }
+        final userMap = data['data'] is Map ? Map<String, dynamic>.from(data['data']) : null;
+        if (userMap != null && userMap['phone'] != null) {
+          await StorageService().saveActivePhone(userMap['phone'].toString());
+        }
+        return {
+          'success': true,
+          'data': userMap,
+          'message': data['message'],
+        };
+      }
+      return {'success': false, 'error': data['message'] ?? 'Failed to fetch profile'};
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  /// 6. Update User Profile in MySQL Database via HTTP PUT method
+  /// Endpoint: PUT /api/profile
+  static Future<Map<String, dynamic>> updateProfile({
+    required String name,
+    required String phone,
+    String? email,
+    required String gender,
+    required String dob,
+    String? oldPhone,
+  }) async {
+    try {
+      final payload = {
+        'name': name.trim(),
+        'phone': phone.trim(),
+        'email': email?.trim(),
+        'gender': gender.trim(),
+        'dob': dob.trim(),
+      };
+      if (oldPhone != null && oldPhone.isNotEmpty) {
+        payload['old_phone'] = oldPhone.trim();
+      }
+
+      final response = await dio.put(
+        ApiConstants.profile,
+        data: payload,
+      );
+
+      final isSuccess = response.statusCode == 200;
+      final rawData = response.data;
+      final Map<String, dynamic> data = (rawData is Map)
+          ? Map<String, dynamic>.from(rawData)
+          : <String, dynamic>{};
+
+      // If a refreshed 30-day token was returned, save it
+      final token = data['token']?.toString();
+      if (token != null && token.isNotEmpty) {
+        await StorageService().saveToken(token);
+      }
+      await StorageService().saveActivePhone(phone.trim());
+
+      final userMap = data['data'] is Map ? Map<String, dynamic>.from(data['data']) : null;
+
+      return {
+        'success': isSuccess,
+        'message': data['message'] ?? 'Profile updated successfully in MySQL DB!',
+        'data': userMap ?? payload,
+      };
+    } on DioException catch (e) {
+      debugPrint('DioException in updateProfile: ${e.message}');
+      final responseData = e.response?.data;
+      String errorMessage = 'Failed to update profile on server.';
+      if (responseData is Map && responseData['message'] != null) {
+        errorMessage = responseData['message'].toString();
+      }
+      return {
+        'success': false,
+        'statusCode': e.response?.statusCode ?? 500,
+        'message': errorMessage,
+        'error': errorMessage,
+      };
+    } catch (e) {
+      return {'success': false, 'error': e.toString(), 'message': e.toString()};
+    }
+  }
+}

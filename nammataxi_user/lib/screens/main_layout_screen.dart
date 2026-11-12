@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import '../core/constants/app_colors.dart';
+import '../providers/language_provider.dart';
 import '../providers/navigation_provider.dart';
 import 'activity/activity_screen.dart';
 import 'home/home_screen.dart';
@@ -21,6 +21,7 @@ class MainLayoutScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final navProvider = Provider.of<NavigationProvider>(context);
+    final lang = Provider.of<LanguageProvider>(context);
 
     return Scaffold(
       body: IndexedStack(
@@ -35,7 +36,7 @@ class MainLayoutScreen extends StatelessWidget {
           ),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withOpacity(0.04),
+              color: Colors.black.withValues(alpha: 0.04),
               blurRadius: 10,
               offset: const Offset(0, -2),
             ),
@@ -45,7 +46,7 @@ class MainLayoutScreen extends StatelessWidget {
           selectedIndex: navProvider.currentIndex,
           onDestinationSelected: (index) => navProvider.setIndex(index),
           backgroundColor: AppColors.white,
-          indicatorColor: AppColors.primaryYellow.withOpacity(0.3),
+          indicatorColor: AppColors.primaryYellow.withValues(alpha: 0.3),
           elevation: 0,
           labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
           destinations: [
@@ -58,7 +59,7 @@ class MainLayoutScreen extends StatelessWidget {
                 Icons.local_taxi_rounded,
                 color: AppColors.primaryRed,
               ),
-              label: 'Rides',
+              label: lang.tr('rides'),
             ),
             NavigationDestination(
               icon: const Icon(
@@ -69,7 +70,7 @@ class MainLayoutScreen extends StatelessWidget {
                 Icons.history_rounded,
                 color: AppColors.primaryRed,
               ),
-              label: 'Activity',
+              label: lang.tr('activity'),
             ),
             NavigationDestination(
               icon: const Icon(
@@ -80,7 +81,7 @@ class MainLayoutScreen extends StatelessWidget {
                 Icons.support_agent_rounded,
                 color: AppColors.primaryRed,
               ),
-              label: 'Support',
+              label: lang.tr('support'),
             ),
             NavigationDestination(
               icon: const Icon(
@@ -91,7 +92,7 @@ class MainLayoutScreen extends StatelessWidget {
                 Icons.person_rounded,
                 color: AppColors.primaryRed,
               ),
-              label: 'Account',
+              label: lang.tr('account'),
             ),
           ],
         ),

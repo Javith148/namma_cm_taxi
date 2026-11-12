@@ -36,16 +36,6 @@ class VehicleModel {
       isPopular: true,
     ),
     const VehicleModel(
-      id: 'bike',
-      name: 'Bike',
-      tag: 'Fastest',
-      capacity: '1 seat',
-      basePrice: 29.0,
-      etaMinutes: 1,
-      icon: Icons.two_wheeler,
-      description: 'Beat the traffic in minutes with safety helmet',
-    ),
-    const VehicleModel(
       id: 'mini_cab',
       name: 'Mini Cab',
       tag: 'Pocket Friendly',
@@ -75,17 +65,6 @@ class VehicleModel {
       etaMinutes: 7,
       icon: Icons.airport_shuttle,
       description: 'Extra luggage and legroom for group outings',
-    ),
-    const VehicleModel(
-      id: 'car_rental',
-      name: 'Car Rental',
-      tag: 'Hourly / Multi-stop',
-      capacity: 'Flexible',
-      basePrice: 350.0,
-      etaMinutes: 5,
-      icon: Icons.car_rental_rounded,
-      description: 'Keep the cab for hours with multiple stops & waiting',
-      isPopular: true,
     ),
   ];
 }

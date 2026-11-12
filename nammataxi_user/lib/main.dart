@@ -3,8 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'core/constants/app_strings.dart';
+import 'core/services/notification_service.dart';
 import 'core/theme/app_theme.dart';
 import 'providers/auth_provider.dart';
+import 'providers/language_provider.dart';
 import 'providers/navigation_provider.dart';
 import 'providers/ride_provider.dart';
 import 'screens/splash/splash_screen.dart';
@@ -39,12 +41,17 @@ void main() {
     ),
   );
 
+  // Initialize Notification Engine asynchronously without blocking UI
+  NotificationService.instance.initialize();
+
+  // Run the app IMMEDIATELY - Instant render with NO black screen!
   runApp(
     MultiProvider(
       providers: [
         ChangeNotifierProvider(create: (_) => AuthProvider()),
         ChangeNotifierProvider(create: (_) => RideProvider()),
         ChangeNotifierProvider(create: (_) => NavigationProvider()),
+        ChangeNotifierProvider(create: (_) => LanguageProvider()),
       ],
       child: const NammaTaxiApp(),
     ),
@@ -56,10 +63,13 @@ class NammaTaxiApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final langProvider = Provider.of<LanguageProvider>(context);
+
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       title: AppStrings.appName,
       theme: AppTheme.lightTheme,
+      locale: langProvider.currentLocale,
       home: const SplashScreen(),
     );
   }

@@ -1,9 +1,15 @@
 import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
 import '../../../core/constants/app_colors.dart';
 import '../../../core/services/location_service.dart';
 import '../../../models/location_item.dart';
+import '../../../providers/language_provider.dart';
 
 class LocationSearchResult {
   final String address;
@@ -25,6 +31,7 @@ class LocationSearchSheet extends StatefulWidget {
   final double? pickupLat;
   final double? pickupLng;
   final String? pickupAddress;
+  final String? currentAddress;
 
   const LocationSearchSheet({
     super.key,
@@ -35,6 +42,7 @@ class LocationSearchSheet extends StatefulWidget {
     this.pickupLat,
     this.pickupLng,
     this.pickupAddress,
+    this.currentAddress,
   });
 
   @override
@@ -48,12 +56,81 @@ class _LocationSearchSheetState extends State<LocationSearchSheet> {
   String _query = '';
   List<LocationItem> _realtimeResults = [];
   List<LocationItem> _presetLocations = [];
+  List<LocationItem> _recentLocations = [];
 
   @override
   void initState() {
     super.initState();
-    _searchController = TextEditingController();
+    _searchController = TextEditingController(
+      text: widget.currentAddress?.trim() ?? '',
+    );
+    if (_searchController.text.isNotEmpty) {
+      _query = _searchController.text;
+    }
     _initPresetLocations();
+    _loadRecentLocations();
+  }
+
+  Future<void> _loadRecentLocations() async {
+    final prefs = await SharedPreferences.getInstance();
+    final key = widget.isPickup
+        ? 'recent_pickup_locations'
+        : 'recent_drop_locations';
+    final raw = prefs.getStringList(key) ?? [];
+    final recent = <LocationItem>[];
+
+    for (final entry in raw) {
+      try {
+        final data = jsonDecode(entry) as Map<String, dynamic>;
+        recent.add(
+          LocationItem(
+            id: data['id']?.toString() ?? '',
+            title: data['title']?.toString() ?? '',
+            subtitle: data['subtitle']?.toString() ?? '',
+            icon: Icons.history_rounded,
+            distance: '',
+            latitude: (data['latitude'] as num?)?.toDouble(),
+            longitude: (data['longitude'] as num?)?.toDouble(),
+          ),
+        );
+      } catch (_) {}
+    }
+
+    if (mounted) {
+      setState(() {
+        _recentLocations = recent.take(5).toList();
+      });
+    }
+  }
+
+  Future<void> _saveRecentLocation(LocationItem item) async {
+    final prefs = await SharedPreferences.getInstance();
+    final key = widget.isPickup
+        ? 'recent_pickup_locations'
+        : 'recent_drop_locations';
+    final raw = prefs.getStringList(key) ?? [];
+    final entries = <Map<String, dynamic>>[];
+
+    for (final entry in raw) {
+      try {
+        entries.add(jsonDecode(entry) as Map<String, dynamic>);
+      } catch (_) {}
+    }
+
+    final address = _resolveSelectedAddress(item);
+    entries.removeWhere(
+      (data) =>
+          '${data['title']}, ${data['subtitle']}'.toLowerCase() ==
+          address.toLowerCase(),
+    );
+    entries.insert(0, {
+      'id': item.id,
+      'title': item.title,
+      'subtitle': item.subtitle,
+      'latitude': item.latitude,
+      'longitude': item.longitude,
+    });
+    await prefs.setStringList(key, entries.take(5).map(jsonEncode).toList());
   }
 
   void _initPresetLocations() {
@@ -114,10 +191,28 @@ class _LocationSearchSheetState extends State<LocationSearchSheet> {
         userLng: widget.userLng,
         city: widget.currentCity,
       );
+      final cleanedResults = results
+          .map(
+            (item) => item.copyWith(
+              title: LocationService.removeWardFromAddress(item.title),
+              subtitle: LocationService.removeWardFromAddress(item.subtitle),
+            ),
+          )
+          .where((item) => item.title.trim().isNotEmpty)
+          .toList();
 
       if (mounted && _searchController.text.trim() == currentQuery) {
+        cleanedResults.sort((a, b) {
+          final targetCity = widget.currentCity.toLowerCase();
+          final aMatches =
+              '${a.title} ${a.subtitle}'.toLowerCase().contains(targetCity);
+          final bMatches =
+              '${b.title} ${b.subtitle}'.toLowerCase().contains(targetCity);
+          if (aMatches != bMatches) return aMatches ? -1 : 1;
+          return 0;
+        });
         setState(() {
-          _realtimeResults = results;
+          _realtimeResults = cleanedResults;
           _isSearching = false;
         });
       }
@@ -139,17 +234,25 @@ class _LocationSearchSheetState extends State<LocationSearchSheet> {
   void _confirmSelection(String address, {double? lat, double? lng}) {
     final clean = address.trim();
     if (clean.isEmpty) return;
-    Navigator.of(context).pop(
-      LocationSearchResult(
-        address: clean,
-        latitude: lat,
-        longitude: lng,
-      ),
+    final parts = clean.split(',');
+    final item = LocationItem(
+      id: 'recent_${DateTime.now().millisecondsSinceEpoch}',
+      title: parts.first.trim(),
+      subtitle: parts.length > 1 ? parts.sublist(1).join(',').trim() : '',
+      icon: Icons.history_rounded,
+      distance: '',
+      latitude: lat,
+      longitude: lng,
     );
+    _saveRecentLocation(item);
+    Navigator.of(
+      context,
+    ).pop(LocationSearchResult(address: clean, latitude: lat, longitude: lng));
   }
 
   @override
   Widget build(BuildContext context) {
+    final lang = Provider.of<LanguageProvider>(context);
     final mediaQuery = MediaQuery.of(context);
     final bottomInset = mediaQuery.viewInsets.bottom;
     final screenHeight = mediaQuery.size.height;
@@ -157,7 +260,9 @@ class _LocationSearchSheetState extends State<LocationSearchSheet> {
     // Filter displayed locations
     List<LocationItem> displayed;
     if (_query.trim().isEmpty) {
-      displayed = _presetLocations;
+      displayed = _recentLocations.isNotEmpty
+          ? _recentLocations
+          : _presetLocations;
     } else if (_realtimeResults.isNotEmpty) {
       displayed = _realtimeResults;
     } else if (_isSearching) {
@@ -174,9 +279,7 @@ class _LocationSearchSheetState extends State<LocationSearchSheet> {
     return Padding(
       padding: EdgeInsets.only(bottom: bottomInset),
       child: Container(
-        constraints: BoxConstraints(
-          maxHeight: screenHeight * 0.85,
-        ),
+        constraints: BoxConstraints(maxHeight: screenHeight * 0.85),
         decoration: const BoxDecoration(
           color: AppColors.white,
           borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
@@ -234,8 +337,8 @@ class _LocationSearchSheetState extends State<LocationSearchSheet> {
                           children: [
                             Text(
                               widget.isPickup
-                                  ? 'Pickup Location'
-                                  : 'Drop Destination',
+                                  ? lang.tr('pickupLocation')
+                                  : lang.tr('dropLocation'),
                               style: GoogleFonts.poppins(
                                 fontSize: 18,
                                 fontWeight: FontWeight.w700,
@@ -244,8 +347,8 @@ class _LocationSearchSheetState extends State<LocationSearchSheet> {
                             ),
                             Text(
                               widget.isPickup
-                                  ? 'Select pickup point in ${widget.currentCity}'
-                                  : 'Select destination in ${widget.currentCity}',
+                                  ? (lang.isTamil ? '${widget.currentCity}-ல் ஏறும் இடத்தைத் தேர்ந்தெடுக்கவும்' : 'Select pickup point in ${widget.currentCity}')
+                                  : (lang.isTamil ? '${widget.currentCity}-ல் இறங்கும் இடத்தைத் தேர்ந்தெடுக்கவும்' : 'Select destination in ${widget.currentCity}'),
                               style: GoogleFonts.inter(
                                 fontSize: 12,
                                 color: AppColors.textSecondary,
@@ -276,8 +379,8 @@ class _LocationSearchSheetState extends State<LocationSearchSheet> {
                       border: Border.all(
                         color: _query.isNotEmpty
                             ? (widget.isPickup
-                                ? AppColors.success
-                                : AppColors.primaryYellow)
+                                  ? AppColors.success
+                                  : AppColors.primaryYellow)
                             : AppColors.border,
                         width: 1.2,
                       ),
@@ -330,8 +433,8 @@ class _LocationSearchSheetState extends State<LocationSearchSheet> {
                           ],
                         ),
                         hintText: widget.isPickup
-                            ? 'Search area, street, landmark in ${widget.currentCity}...'
-                            : 'Search destination in ${widget.currentCity}...',
+                            ? (lang.isTamil ? '${widget.currentCity}-ல் ஏறும் இடம், அடையாளம் தேடவும்...' : 'Search area, street, landmark in ${widget.currentCity}...')
+                            : (lang.isTamil ? '${widget.currentCity}-ல் இறங்கும் இடத்தை தேடவும்...' : 'Search destination in ${widget.currentCity}...'),
                         hintStyle: GoogleFonts.inter(
                           fontSize: 13,
                           color: AppColors.textMuted,
@@ -391,8 +494,9 @@ class _LocationSearchSheetState extends State<LocationSearchSheet> {
                               border: Border.all(
                                 color: widget.isPickup
                                     ? AppColors.success.withValues(alpha: 0.3)
-                                    : AppColors.primaryYellow
-                                        .withValues(alpha: 0.6),
+                                    : AppColors.primaryYellow.withValues(
+                                        alpha: 0.6,
+                                      ),
                                 width: 1.2,
                               ),
                             ),
@@ -421,7 +525,7 @@ class _LocationSearchSheetState extends State<LocationSearchSheet> {
                                         CrossAxisAlignment.start,
                                     children: [
                                       Text(
-                                        'Pin on Map',
+                                        lang.isTamil ? 'வரைபடத்தில் தேர்வு' : 'Pin on Map',
                                         style: GoogleFonts.poppins(
                                           fontSize: 12,
                                           fontWeight: FontWeight.w700,
@@ -429,7 +533,7 @@ class _LocationSearchSheetState extends State<LocationSearchSheet> {
                                         ),
                                       ),
                                       Text(
-                                        'Pick live on Google Map',
+                                        lang.isTamil ? 'நேரலையாக தேர்வு செய்க' : 'Pick live on Google Map',
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: GoogleFonts.inter(
@@ -478,8 +582,9 @@ class _LocationSearchSheetState extends State<LocationSearchSheet> {
                                 Container(
                                   padding: const EdgeInsets.all(7),
                                   decoration: BoxDecoration(
-                                    color: AppColors.primaryRed
-                                        .withValues(alpha: 0.12),
+                                    color: AppColors.primaryRed.withValues(
+                                      alpha: 0.12,
+                                    ),
                                     borderRadius: BorderRadius.circular(8),
                                   ),
                                   child: const Icon(
@@ -495,7 +600,7 @@ class _LocationSearchSheetState extends State<LocationSearchSheet> {
                                         CrossAxisAlignment.start,
                                     children: [
                                       Text(
-                                        'Current GPS',
+                                        lang.isTamil ? 'தற்போதைய இடம்' : 'Current GPS',
                                         style: GoogleFonts.poppins(
                                           fontSize: 12,
                                           fontWeight: FontWeight.w700,
@@ -503,7 +608,7 @@ class _LocationSearchSheetState extends State<LocationSearchSheet> {
                                         ),
                                       ),
                                       Text(
-                                        'Auto-detect location',
+                                        lang.isTamil ? 'GPS கண்டறியவும்' : 'Auto-detect location',
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: GoogleFonts.inter(
@@ -530,14 +635,16 @@ class _LocationSearchSheetState extends State<LocationSearchSheet> {
                     children: [
                       Text(
                         _query.isEmpty
-                            ? (widget.isPickup
-                                ? 'POPULAR HUBS IN ${widget.currentCity.toUpperCase()}'
-                                : 'POPULAR DESTINATIONS WITHIN 10 KM')
+                            ? (_recentLocations.isNotEmpty
+                                  ? (lang.isTamil ? 'சமீபத்திய இடங்கள்' : 'RECENT LOCATIONS')
+                                  : (widget.isPickup
+                                        ? (lang.isTamil ? '${widget.currentCity.toUpperCase()}-ல் பிரபலமான இடங்கள்' : 'POPULAR HUBS IN ${widget.currentCity.toUpperCase()}')
+                                        : (lang.isTamil ? 'பிரபலமான இடங்கள்' : 'POPULAR DESTINATIONS WITHIN 10 KM')))
                             : (_isSearching
-                                ? 'SEARCHING IN ${widget.currentCity.toUpperCase()}...'
-                                : (_realtimeResults.isNotEmpty
-                                    ? 'RESULTS (${displayed.length})'
-                                    : 'SEARCH RESULTS')),
+                                  ? (lang.isTamil ? 'தேடுகிறது...' : 'SEARCHING IN ${widget.currentCity.toUpperCase()}...')
+                                  : (_realtimeResults.isNotEmpty
+                                        ? (lang.isTamil ? 'முடிவுகள் (${displayed.length})' : 'RESULTS (${displayed.length})')
+                                        : (lang.isTamil ? 'தேடல் முடிவுகள்' : 'SEARCH RESULTS'))),
                         style: GoogleFonts.inter(
                           fontSize: 11,
                           fontWeight: FontWeight.w800,
@@ -627,8 +734,10 @@ class _LocationSearchSheetState extends State<LocationSearchSheet> {
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  const Icon(Icons.check_circle_rounded,
-                                      size: 18),
+                                  const Icon(
+                                    Icons.check_circle_rounded,
+                                    size: 18,
+                                  ),
                                   const SizedBox(width: 8),
                                   Text(
                                     widget.isPickup
@@ -650,10 +759,8 @@ class _LocationSearchSheetState extends State<LocationSearchSheet> {
                       physics: const BouncingScrollPhysics(),
                       padding: const EdgeInsets.symmetric(horizontal: 16),
                       itemCount: displayed.length,
-                      separatorBuilder: (_, __) => const Divider(
-                        height: 1,
-                        color: AppColors.divider,
-                      ),
+                      separatorBuilder: (_, _) =>
+                          const Divider(height: 1, color: AppColors.divider),
                       itemBuilder: (context, index) {
                         final item = displayed[index];
 
@@ -691,7 +798,7 @@ class _LocationSearchSheetState extends State<LocationSearchSheet> {
                                         CrossAxisAlignment.start,
                                     children: [
                                       Text(
-                                        item.title,
+                                        lang.trLocation(item.title),
                                         style: GoogleFonts.poppins(
                                           fontSize: 14,
                                           fontWeight: FontWeight.w600,
@@ -700,7 +807,7 @@ class _LocationSearchSheetState extends State<LocationSearchSheet> {
                                       ),
                                       const SizedBox(height: 2),
                                       Text(
-                                        item.subtitle,
+                                        lang.trLocation(item.subtitle),
                                         maxLines: 2,
                                         overflow: TextOverflow.ellipsis,
                                         style: GoogleFonts.inter(
@@ -711,28 +818,6 @@ class _LocationSearchSheetState extends State<LocationSearchSheet> {
                                     ],
                                   ),
                                 ),
-                                if (item.distance.isNotEmpty)
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 4,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: AppColors.background,
-                                      borderRadius: BorderRadius.circular(8),
-                                      border: Border.all(
-                                        color: AppColors.border,
-                                      ),
-                                    ),
-                                    child: Text(
-                                      item.distance,
-                                      style: GoogleFonts.inter(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w700,
-                                        color: Colors.black87,
-                                      ),
-                                    ),
-                                  ),
                               ],
                             ),
                           ),
