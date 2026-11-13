@@ -55,6 +55,10 @@ class NammaDriverRegister extends Model
         'current_lng'              => 'float',
         'heading'                  => 'float',
         'speed'                    => 'float',
+        'rating'                   => 'float',
+        'total_trips'              => 'integer',
+        'wallet_balance'           => 'float',
+        'payment_amount'           => 'float',
         'last_location_updated_at' => 'datetime',
     ];
 

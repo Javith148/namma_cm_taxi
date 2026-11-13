@@ -31,10 +31,39 @@ class _DutyRadarScreenState extends State<DutyRadarScreen> {
   @override
   void initState() {
     super.initState();
-    _driverPosition = const ll.LatLng(13.0524, 80.2120); // Vadapalani center
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _fetchRealLocation();
+    _driverPosition = const ll.LatLng(11.0168, 76.9558); // Coimbatore default
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await _fetchRealLocation();
+      if (!mounted) return;
+      final authProvider = Provider.of<AuthProvider>(context, listen: false);
+      final dutyProvider = Provider.of<DriverDutyProvider>(context, listen: false);
+      final tripProvider = Provider.of<TripProvider>(context, listen: false);
+
+      // Start polling backend for matching rides within 5km whenever online
+      tripProvider.startIncomingPolling(
+        isOnlineCheck: () => dutyProvider.isOnline,
+        phoneGetter: () => authProvider.driverPhone,
+        driverPosGetter: () => _driverPosition,
+      );
+
+      // If driver was already online, ensure 5s GPS stream starts immediately
+      if (dutyProvider.isOnline && authProvider.isApproved) {
+        dutyProvider.toggleOnline(
+          online: true,
+          authProvider: authProvider,
+          tripProvider: tripProvider,
+        );
+      }
     });
+  }
+
+  void _fitRideBounds(ll.LatLng p1, ll.LatLng p2) {
+    try {
+      final bounds = LatLngBounds.fromPoints([p1, p2]);
+      _mapController.fitCamera(
+        CameraFit.bounds(bounds: bounds, padding: const EdgeInsets.fromLTRB(50, 120, 50, 340)),
+      );
+    } catch (_) {}
   }
 
   Future<void> _fetchRealLocation() async {
@@ -83,6 +112,9 @@ class _DutyRadarScreenState extends State<DutyRadarScreen> {
 
     final currentRide = tripProvider.currentRide;
     final rideStatus = tripProvider.rideStatus;
+    if (dutyProvider.currentLat != 0 && dutyProvider.currentLng != 0) {
+      _driverPosition = ll.LatLng(dutyProvider.currentLat, dutyProvider.currentLng);
+    }
 
     // Markers for Map
     final List<Marker> markers = [];
@@ -147,18 +179,32 @@ class _DutyRadarScreenState extends State<DutyRadarScreen> {
       );
     }
 
-    // Polyline connecting points if in trip
+    // Polyline connecting points:
+    // - Accepted / Arrived: Route from Driver -> User Pickup Location (Blue)
+    // - InProgress: Route from Pickup -> Drop Location (Red)
     final List<Polyline> polylines = [];
-    if (currentRide != null) {
+    if (currentRide != null &&
+        (rideStatus == RideStatus.accepted ||
+            rideStatus == RideStatus.arrived ||
+            rideStatus == RideStatus.inProgress)) {
+      final List<ll.LatLng> pts = tripProvider.routePoints.isNotEmpty
+          ? tripProvider.routePoints
+          : (rideStatus == RideStatus.inProgress
+              ? [
+                  ll.LatLng(currentRide.pickupLat, currentRide.pickupLng),
+                  ll.LatLng(currentRide.dropLat, currentRide.dropLng),
+                ]
+              : [
+                  _driverPosition,
+                  ll.LatLng(currentRide.pickupLat, currentRide.pickupLng),
+                ]);
       polylines.add(
         Polyline(
-          points: [
-            _driverPosition,
-            ll.LatLng(currentRide.pickupLat, currentRide.pickupLng),
-            ll.LatLng(currentRide.dropLat, currentRide.dropLng),
-          ],
-          strokeWidth: 4.5,
-          color: AppColors.secondaryRed,
+          points: pts,
+          strokeWidth: 5.5,
+          color: rideStatus == RideStatus.inProgress
+              ? AppColors.secondaryRed
+              : const Color(0xFF2563EB),
         ),
       );
     }
@@ -360,11 +406,20 @@ class _DutyRadarScreenState extends State<DutyRadarScreen> {
               child: IncomingRideDialog(
                 ride: currentRide,
                 countdown: tripProvider.incomingCountdown,
-                onAccept: () {
-                  tripProvider.acceptRide();
+                onAccept: () async {
+                  final ok = await tripProvider.acceptRide(
+                    phone: authProvider.driverPhone,
+                    driverPos: _driverPosition,
+                  );
+                  if (ok && mounted) {
+                    _fitRideBounds(
+                      _driverPosition,
+                      ll.LatLng(currentRide.pickupLat, currentRide.pickupLng),
+                    );
+                  }
                 },
                 onDecline: () {
-                  tripProvider.declineRide();
+                  tripProvider.declineRide(phone: authProvider.driverPhone);
                 },
               ),
             ),
@@ -377,10 +432,10 @@ class _DutyRadarScreenState extends State<DutyRadarScreen> {
               child: ActiveRideSheet(
                 ride: currentRide,
                 onArrived: () {
-                  tripProvider.markArrived();
+                  tripProvider.markArrived(phone: authProvider.driverPhone);
                 },
                 onCancel: () {
-                  tripProvider.declineRide();
+                  tripProvider.declineRide(phone: authProvider.driverPhone);
                 },
               ),
             ),
@@ -393,8 +448,18 @@ class _DutyRadarScreenState extends State<DutyRadarScreen> {
               child: OtpVerificationDialog(
                 ride: currentRide,
                 errorMessage: tripProvider.otpError,
-                onVerify: (otp) {
-                  tripProvider.verifyOtpAndStartRide(otp);
+                isVerifying: tripProvider.isVerifyingOtp,
+                onVerify: (otp) async {
+                  final ok = await tripProvider.verifyOtpAndStartRide(
+                    otp,
+                    phone: authProvider.driverPhone,
+                  );
+                  if (ok && mounted) {
+                    _fitRideBounds(
+                      ll.LatLng(currentRide.pickupLat, currentRide.pickupLng),
+                      ll.LatLng(currentRide.dropLat, currentRide.dropLng),
+                    );
+                  }
                 },
               ),
             ),
@@ -408,7 +473,7 @@ class _DutyRadarScreenState extends State<DutyRadarScreen> {
                 ride: currentRide,
                 onCompleteRide: () {
                   earningsProvider.addFareToEarnings(currentRide.fare);
-                  tripProvider.completeRide();
+                  tripProvider.completeRide(phone: authProvider.driverPhone);
                 },
               ),
             ),

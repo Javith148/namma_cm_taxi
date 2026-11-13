@@ -11,4 +11,8 @@ class NavigationProvider with ChangeNotifier {
       notifyListeners();
     }
   }
+
+  void resetToHome() {
+    setIndex(0);
+  }
 }

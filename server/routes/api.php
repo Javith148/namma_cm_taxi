@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\api\userController;
 use App\Http\Controllers\api\driverController;
+use App\Http\Controllers\api\RideController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -66,6 +67,22 @@ Route::post('/driver/location/update', [driverController::class, 'updateLocation
 Route::post('/driver/duty/toggle', [driverController::class, 'toggleDuty']);
 Route::get('/drivers/online-locations', [driverController::class, 'getOnlineDrivers']);
 Route::get('/driver/online-locations', [driverController::class, 'getOnlineDrivers']);
+
+// ============================================================================
+// REAL-TIME RIDE DISPATCH & TRACKING ENDPOINTS (User <-> Server <-> Driver)
+// ============================================================================
+Route::post('/rides/book', [RideController::class, 'bookRide']);
+Route::get('/rides/history', [RideController::class, 'userTripHistory']);
+Route::get('/rides/{bookingId}/status', [RideController::class, 'rideStatus']);
+Route::post('/rides/{bookingId}/cancel', [RideController::class, 'cancelRide']);
+
+Route::get('/driver/rides/incoming', [RideController::class, 'pollIncomingRides']);
+Route::post('/driver/rides/accept', [RideController::class, 'acceptRide']);
+Route::post('/driver/rides/decline', [RideController::class, 'declineRide']);
+Route::post('/driver/rides/arrived', [RideController::class, 'arrivedAtPickup']);
+Route::post('/driver/rides/verify-otp', [RideController::class, 'verifyRideOtp']);
+Route::post('/driver/rides/complete', [RideController::class, 'completeRide']);
+Route::get('/driver/trips/history', [RideController::class, 'driverTripHistory']);
 
 // Fares API (For User and Driver Apps)
 Route::get('/fares', function () {

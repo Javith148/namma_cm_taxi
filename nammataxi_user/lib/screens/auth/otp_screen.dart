@@ -180,6 +180,9 @@ class _OtpScreenState extends State<OtpScreen> {
   void _resendNewOtp() {
     final random = Random();
     final newOtp = (1000 + random.nextInt(9000)).toString();
+    debugPrint('==========================================');
+    debugPrint('🚕 [NAMMA TAXI USER] RESEND OTP for ${widget.phone} : $newOtp');
+    debugPrint('==========================================');
 
     setState(() {
       _currentOtp = newOtp;

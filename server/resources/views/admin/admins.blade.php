@@ -7,14 +7,35 @@
 <div class="space-y-5">
 
     <!-- Top Action Card -->
-    <div class="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-dropx flex flex-col sm:flex-row items-center justify-between gap-3">
+    <div class="bg-white dark:bg-zinc-900 p-4 rounded-[24px] border border-amber-100/80 dark:border-zinc-800 flex flex-col sm:flex-row items-center justify-between gap-3">
         <div>
-            <h3 class="font-bold text-sm text-slate-900 dark:text-white">Admin Management</h3>
-            <p class="text-[11px] text-slate-400">Manage Super Administrators and operations staff with 2-day JWT access</p>
+            <h3 class="font-extrabold text-sm text-slate-900 dark:text-white">Admin Management</h3>
+            <p class="text-[11px] text-slate-400">Manage Super Administrators and operations staff</p>
         </div>
-        <button onclick="document.getElementById('createAdminModal').classList.remove('hidden')" class="w-full sm:w-auto px-3.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-xs shadow-dropx flex items-center justify-center gap-1.5 transition-colors">
+        <button onclick="document.getElementById('createAdminModal').classList.remove('hidden')" class="btn-namma-gradient w-full sm:w-auto px-4 py-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all">
             <i class="fa-solid fa-plus text-xs"></i> Create Admin Account
         </button>
+    </div>
+
+    <!-- Search Bar -->
+    <div class="bg-white dark:bg-zinc-900 p-4 rounded-[24px] border border-amber-100/80 dark:border-zinc-800 flex flex-col sm:flex-row gap-2.5 items-center justify-between">
+        <form action="{{ url('/admin/admins') }}" method="GET" class="flex items-center gap-2 w-full sm:w-auto flex-1">
+            <div class="relative flex-1 min-w-[240px]">
+                <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+                <input type="text" name="search" value="{{ request('search') }}" placeholder="Search admin name, email, phone, role..." class="w-full pl-9 pr-3.5 py-2.5 text-xs font-medium">
+            </div>
+            <button type="submit" class="btn-namma-gradient px-4 py-2.5 rounded-xl font-bold text-xs transition-all">
+                Search
+            </button>
+            @if(request()->filled('search'))
+                <a href="{{ url('/admin/admins') }}" class="px-3 py-2 rounded-xl text-slate-500 hover:text-red-600 text-xs font-semibold">
+                    Reset
+                </a>
+            @endif
+        </form>
+        <div class="text-xs text-slate-400 font-medium">
+            Total Admins: <strong class="text-slate-900 dark:text-white">{{ $admins->total() }}</strong>
+        </div>
     </div>
 
     <!-- Admins Table -->

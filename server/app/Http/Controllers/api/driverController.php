@@ -11,6 +11,29 @@ use Illuminate\Support\Facades\Validator;
 class driverController extends Controller
 {
     /**
+     * Normalize phone string to last 10 digits for duplicate-proof lookup.
+     */
+    private function normalizePhone(?string $phone): string
+    {
+        $digits = preg_replace('/\D/', '', $phone ?? '');
+        return strlen($digits) >= 10 ? substr($digits, -10) : $digits;
+    }
+
+    /**
+     * Find a driver by normalized 10-digit mobile number.
+     */
+    private function findDriverByPhone(string $last10): ?NammaDriverRegister
+    {
+        if (empty($last10)) {
+            return null;
+        }
+        return NammaDriverRegister::where('phone', $last10)
+            ->orWhere('phone', 'LIKE', "%$last10%")
+            ->orWhereRaw("RIGHT(REGEXP_REPLACE(phone, '[^0-9]', ''), 10) = ?", [$last10])
+            ->first();
+    }
+
+    /**
      * Driver Login with Phone
      * POST /api/driver/login
      */
@@ -28,12 +51,8 @@ class driverController extends Controller
             ], 422);
         }
 
-        $cleanPhone = preg_replace('/\D/', '', $request->phone);
-        $last10 = strlen($cleanPhone) >= 10 ? substr($cleanPhone, -10) : $cleanPhone;
-
-        $driver = NammaDriverRegister::where('phone', 'LIKE', "%$last10%")
-            ->orWhereRaw("RIGHT(REGEXP_REPLACE(phone, '[^0-9]', ''), 10) = ?", [$last10])
-            ->first();
+        $last10 = $this->normalizePhone($request->phone);
+        $driver = $this->findDriverByPhone($last10);
 
         if (!$driver) {
             return response()->json([
@@ -60,12 +79,8 @@ class driverController extends Controller
      */
     public function verifyOtp(Request $request)
     {
-        $cleanPhone = preg_replace('/\D/', '', $request->phone ?? '');
-        $last10 = strlen($cleanPhone) >= 10 ? substr($cleanPhone, -10) : $cleanPhone;
-
-        $driver = NammaDriverRegister::where('phone', 'LIKE', "%$last10%")
-            ->orWhereRaw("RIGHT(REGEXP_REPLACE(phone, '[^0-9]', ''), 10) = ?", [$last10])
-            ->first();
+        $last10 = $this->normalizePhone($request->phone);
+        $driver = $this->findDriverByPhone($last10);
 
         if ($driver) {
             $token = JwtService::generateDriverToken($driver, 30);
@@ -142,7 +157,7 @@ class driverController extends Controller
     public function checkDuplicates(Request $request)
     {
         $rawPhone = $request->input('phone', '');
-        $cleanPhone = preg_replace('/\D/', '', $rawPhone);
+        $cleanPhone = $this->normalizePhone($rawPhone);
 
         $rawVehicle = $request->input('vehicle_number', '');
         $cleanVehicle = strtoupper(str_replace(' ', '', $rawVehicle));
@@ -153,12 +168,9 @@ class driverController extends Controller
         $rawAccount = $request->input('account_number', '');
         $cleanAccount = preg_replace('/\D/', '', $rawAccount);
 
-        // 1. Check Mobile Phone
+        // 1. Check Mobile Phone (normalized 10-digit duplicate prevention)
         if (!empty($cleanPhone)) {
-            $phoneExists = NammaDriverRegister::where(function ($query) use ($cleanPhone, $rawPhone) {
-                $query->where('phone', 'LIKE', "%{$cleanPhone}%")
-                      ->orWhere('phone', '=', $rawPhone);
-            })->exists();
+            $phoneExists = $this->findDriverByPhone($cleanPhone) !== null;
 
             if ($phoneExists) {
                 return response()->json([
@@ -239,20 +251,33 @@ class driverController extends Controller
     {
         $validator = Validator::make($request->all(), [
             'name'  => 'required|string|max:100',
-            'phone' => 'required|string|max:20|unique:namma_driver_registers,phone',
+            'phone' => 'required|string|max:20',
         ]);
 
         if ($validator->fails()) {
             $errors = $validator->errors();
-            $isDuplicatePhone = $errors->has('phone');
-
             return response()->json([
                 'status'           => false,
-                'isDuplicatePhone' => $isDuplicatePhone,
-                'message'          => $isDuplicatePhone
-                    ? 'This mobile number is already registered.'
-                    : $errors->first(),
+                'isDuplicatePhone' => $errors->has('phone'),
+                'message'          => $errors->first(),
                 'errors'           => $errors,
+            ], 422);
+        }
+
+        // Normalize phone strictly to 10 digits & enforce uniqueness in DB
+        $normalizedPhone = $this->normalizePhone($request->phone);
+        if (strlen($normalizedPhone) < 10) {
+            return response()->json([
+                'status'  => false,
+                'message' => 'Please enter a valid 10-digit mobile number.',
+            ], 422);
+        }
+
+        if ($this->findDriverByPhone($normalizedPhone) !== null) {
+            return response()->json([
+                'status'           => false,
+                'isDuplicatePhone' => true,
+                'message'          => 'This mobile number is already registered.',
             ], 422);
         }
 
@@ -350,7 +375,7 @@ class driverController extends Controller
         $driver = NammaDriverRegister::create([
             'driver_id'           => $driverId,
             'name'                => trim($request->name),
-            'phone'               => trim($request->phone),
+            'phone'               => $normalizedPhone,
             'email'               => $request->email ? trim($request->email) : null,
             'city'                => $request->city ?? 'Coimbatore',
             'district'            => $request->district ?? 'Coimbatore',
@@ -409,13 +434,11 @@ class driverController extends Controller
 
         // Fallbacks: phone query parameter or header
         if (!$driver && $request->has('phone') && !empty($request->phone)) {
-            $clean = preg_replace('/\D/', '', $request->phone);
-            $driver = NammaDriverRegister::where('phone', 'LIKE', "%$clean%")->first();
+            $driver = $this->findDriverByPhone($this->normalizePhone($request->phone));
         }
 
         if (!$driver && $request->header('X-Driver-Phone')) {
-            $clean = preg_replace('/\D/', '', $request->header('X-Driver-Phone'));
-            $driver = NammaDriverRegister::where('phone', 'LIKE', "%$clean%")->first();
+            $driver = $this->findDriverByPhone($this->normalizePhone($request->header('X-Driver-Phone')));
         }
 
         if (!$driver) {
@@ -488,30 +511,43 @@ class driverController extends Controller
      */
     public function approvalStatus(Request $request)
     {
-        $phone = $request->query('phone');
-        $driverId = $request->query('driver_id');
-
         $driver = null;
-        if ($driverId) {
-            $driver = NammaDriverRegister::where('driver_id', $driverId)->orWhere('id', $driverId)->first();
+
+        // 1. Check Bearer JWT token first
+        $token = JwtService::getBearerTokenFromHeader($request->header('Authorization'));
+        if ($token) {
+            $decoded = JwtService::decodeToken($token);
+            if ($decoded && isset($decoded->sub)) {
+                $driver = NammaDriverRegister::find($decoded->sub);
+            }
         }
-        if (!$driver && $phone) {
-            $clean = preg_replace('/\D/', '', $phone);
-            $driver = NammaDriverRegister::where('phone', 'LIKE', "%$clean%")->first();
+
+        // 2. Check normalized phone
+        $phone = $request->query('phone') ?: $request->header('X-Driver-Phone');
+        if (!$driver && !empty($phone)) {
+            $driver = $this->findDriverByPhone($this->normalizePhone($phone));
+        }
+
+        // 3. Fallback by driver_id
+        $driverId = $request->query('driver_id');
+        if (!$driver && !empty($driverId)) {
+            $driver = NammaDriverRegister::where('driver_id', $driverId)->orWhere('id', $driverId)->first();
         }
 
         if ($driver) {
             return response()->json([
-                'status'         => true,
-                'account_status' => $driver->account_status,
-                'data'           => $driver,
+                'status'           => true,
+                'account_status'   => $driver->account_status,
+                'rejection_reason' => $driver->rejection_reason,
+                'data'             => $driver,
             ], 200);
         }
 
         return response()->json([
-            'status'         => true,
-            'account_status' => 'approved',
-        ], 200);
+            'status'         => false,
+            'account_status' => 'pending',
+            'message'        => 'Driver status not found.',
+        ], 404);
     }
 
     /**
@@ -758,7 +794,10 @@ class driverController extends Controller
             $query->where('area', 'LIKE', "%{$area}%");
         }
 
-        $drivers = $query->get()->map(function ($d) {
+        $drivers = $query->whereNotNull('current_lat')
+            ->whereNotNull('current_lng')
+            ->get()
+            ->map(function ($d) {
             $updatedAt = $d->last_location_updated_at ? \Carbon\Carbon::parse($d->last_location_updated_at) : null;
             $updatedAgo = $updatedAt ? abs((int) now()->diffInSeconds($updatedAt)) : null;
             return [
@@ -766,14 +805,14 @@ class driverController extends Controller
                 'driver_id'                => $d->driver_id ?? "DRV-TN-{$d->id}",
                 'name'                     => $d->name,
                 'phone'                    => $d->phone,
-                'district'                 => $d->district ?? $d->city ?? 'Coimbatore',
-                'area'                     => $d->area ?? 'Gandhipuram',
-                'vehicle_category'         => $d->vehicle_category ?? 'Daily Ride (Mini Cab)',
+                'district'                 => $d->district ?? $d->city ?? '',
+                'area'                     => $d->area ?? '',
+                'vehicle_category'         => $d->vehicle_category ?? '',
                 'vehicle_type'             => $d->vehicle_type_slug,
-                'vehicle_number'           => $d->vehicle_number ?? 'TN 38 AA 1234',
-                'vehicle_model'            => $d->vehicle_model ?? 'Vehicle',
-                'current_lat'              => $d->current_lat ? (float) $d->current_lat : 11.0168,
-                'current_lng'              => $d->current_lng ? (float) $d->current_lng : 76.9558,
+                'vehicle_number'           => $d->vehicle_number ?? '',
+                'vehicle_model'            => $d->vehicle_model ?? '',
+                'current_lat'              => (float) $d->current_lat,
+                'current_lng'              => (float) $d->current_lng,
                 'heading'                  => (float) ($d->heading ?? 0),
                 'speed'                    => (float) ($d->speed ?? 0),
                 'is_online'                => (bool) $d->is_online,

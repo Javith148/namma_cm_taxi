@@ -199,6 +199,7 @@ class NotificationService {
     required String phone,
     String appName = 'Namma Taxi',
   }) async {
+    print('🔔 [$appName] OTP for $phone : $otp');
     final title = '🚕 $appName OTP: $otp';
     final body = 'Your verification code is $otp';
 

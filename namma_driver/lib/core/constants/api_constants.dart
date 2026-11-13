@@ -6,36 +6,45 @@ class ApiConstants {
   // SERVER CONFIGURATION
   // ---------------------------------------------------------------------------
   /// Public ngrok tunnel URL specified for Namma Driver
-  static const String publicNgrok = 'https://c6ce-2406-7400-ff03-d80a-5407-db76-7b4-bc3.ngrok-free.app';
+  static const String publicNgrok = 'https://d0c9-2406-7400-ff03-c88a-7116-77b5-f2af-22c1.ngrok-free.app';
 
   // Local fallback hosts
   static const String pcHost = '127.0.0.1';
   static const String androidEmulatorHost = '10.0.2.2';
-  static const String lanHost = '192.168.0.5';
+  static const String lanHost = '192.168.0.4';
   static const int port = 8000;
 
-  /// Candidate URLs for automatic discovery across emulator, physical phone LAN, and desktop
+  /// Candidate URLs for automatic discovery across ngrok, physical phone LAN, emulator, and desktop
   static List<String> get candidateUrls {
-    if (kIsWeb) return ['http://$pcHost:$port/api'];
+    final cleanNgrok = publicNgrok.trim().replaceAll(RegExp(r'/+$'), '');
+    if (kIsWeb) {
+      return [
+        if (cleanNgrok.isNotEmpty) '$cleanNgrok/api',
+        'http://$pcHost:$port/api',
+      ];
+    }
     try {
       if (Platform.isAndroid) {
         return [
-          'http://$androidEmulatorHost:$port/api',
+          if (cleanNgrok.isNotEmpty) '$cleanNgrok/api',
           'http://$lanHost:$port/api',
+          'http://$androidEmulatorHost:$port/api',
           'http://$pcHost:$port/api',
         ];
       }
     } catch (_) {}
     return [
+      if (cleanNgrok.isNotEmpty) '$cleanNgrok/api',
       'http://$pcHost:$port/api',
       'http://$lanHost:$port/api',
       'http://$androidEmulatorHost:$port/api',
     ];
   }
 
-  /// Dynamic server URL:
-  /// Uses Android emulator 10.0.2.2 on Android, 127.0.0.1 on Windows/Web
+  /// Primary server URL: uses active publicNgrok first, falling back to local/emulator host
   static String get serverUrl {
+    final cleanNgrok = publicNgrok.trim().replaceAll(RegExp(r'/+$'), '');
+    if (cleanNgrok.isNotEmpty) return cleanNgrok;
     if (kIsWeb) return 'http://$pcHost:$port';
     try {
       if (Platform.isAndroid) {
@@ -54,8 +63,8 @@ class ApiConstants {
   // ---------------------------------------------------------------------------
   // TIMEOUTS
   // ---------------------------------------------------------------------------
-  static const Duration connectTimeout = Duration(seconds: 15);
-  static const Duration receiveTimeout = Duration(seconds: 15);
+  static const Duration connectTimeout = Duration(seconds: 6);
+  static const Duration receiveTimeout = Duration(seconds: 8);
 
   // ---------------------------------------------------------------------------
   // DRIVER AUTHENTICATION & KYC ENDPOINTS

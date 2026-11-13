@@ -12,13 +12,13 @@ import 'package:razorpay_flutter/razorpay_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/constants/app_colors.dart';
+import '../../core/services/api_service.dart';
 import '../../core/services/notification_service.dart';
 import '../../core/services/razorpay_service.dart';
 import '../../models/vehicle_model.dart';
 import '../../providers/language_provider.dart';
 import '../../providers/ride_provider.dart';
 import 'ride_completed_splash_screen.dart';
-import 'ride_started_splash_screen.dart';
 import 'widgets/driver_match_dialog.dart';
 
 class RideTrackingScreen extends StatefulWidget {
@@ -33,6 +33,10 @@ class _RideTrackingScreenState extends State<RideTrackingScreen>
   final MapController _mapController = MapController();
   Timer? _movementTimer;
   Timer? _driverSearchTimer;
+  Timer? _livePollTimer;
+  bool _isPollInFlight = false;
+  bool _hasStartedRealTrip = false;
+  ll.LatLng? _lastRoutedDriverPos;
   bool _driverFound = false;
 
   late AnimationController _pulseController;
@@ -94,8 +98,12 @@ class _RideTrackingScreenState extends State<RideTrackingScreen>
       onWallet: _handleRazorpayWallet,
     );
 
+    // Start polling real backend ride status every 2 seconds
+    _livePollTimer = Timer.periodic(const Duration(seconds: 2), (_) {
+      _pollLiveRideStatus();
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _showDriverSearchDialog();
+      _pollLiveRideStatus();
     });
   }
 
@@ -104,59 +112,169 @@ class _RideTrackingScreenState extends State<RideTrackingScreen>
     _razorpayService.dispose();
     _movementTimer?.cancel();
     _driverSearchTimer?.cancel();
+    _livePollTimer?.cancel();
     _pulseController.dispose();
     _rippleController.dispose();
     super.dispose();
   }
 
   Future<void> _initRealRoadRoute() async {
-    // 1. Immediately create realistic road path with actual street turns (instant zero-delay driving)
-    final immediateRoad = _buildRealisticRoadRoute(
-      _driverLocation,
-      _pickupLocation,
-    );
-
+    // Initially keep map centered on Pickup until a real matching driver accepts
     if (mounted) {
       setState(() {
-        _routePoints = immediateRoad;
+        _routePoints = [_pickupLocation];
         _currentRouteIndex = 0;
-        _driverLocation = _routePoints.first;
-        _updateDistanceAndBearing();
-      });
-
-      // Fit map to show both driver and pickup location initially
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        _fitMapBounds();
-      });
-
-      _driverSearchTimer?.cancel();
-      _driverSearchTimer = Timer(const Duration(seconds: 1), () {
-        if (!mounted) return;
-        setState(() {
-          _driverFound = true;
-        });
-        _startRealRoadSimulation();
       });
     }
-
-    // 2. In background, attempt to upgrade to live OSRM street route with a strict 2s timeout
-    _tryUpgradeToOsrmRoute();
   }
 
-  Future<void> _showDriverSearchDialog() async {
-    if (!mounted) return;
+  Future<void> _pollLiveRideStatus() async {
+    if (!mounted || _isPollInFlight) return;
+    final rideProvider = Provider.of<RideProvider>(context, listen: false);
+    final bookingId = rideProvider.activeBookingId;
+    if (bookingId == null || bookingId.isEmpty) return;
 
-    final dialogFuture = showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => const DriverMatchDialog(),
-    );
+    _isPollInFlight = true;
+    try {
+      final res = await ApiService.getRideStatus(bookingId);
+      if (!mounted || res == null || res['status'] != true || res['data'] is! Map) {
+        return;
+      }
 
-    await Future.delayed(const Duration(seconds: 1));
-    if (mounted && Navigator.of(context).canPop()) {
-      Navigator.of(context).pop();
+      final data = Map<String, dynamic>.from(res['data'] as Map);
+      rideProvider.applyLiveRideStatus(data);
+
+      final serverStatus = (data['status'] ?? 'searching').toString();
+
+      if (serverStatus == 'cancelled') {
+        _livePollTimer?.cancel();
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Ride was cancelled.'),
+              backgroundColor: AppColors.secondaryRed,
+            ),
+          );
+          Navigator.of(context).pop();
+        }
+        return;
+      }
+
+      if (serverStatus == 'searching') {
+        return;
+      }
+
+      // Extract live driver GPS position from MySQL
+      final double dLat = rideProvider.liveDriverLat ?? (_pickupLocation.latitude - 0.008);
+      final double dLng = rideProvider.liveDriverLng ?? (_pickupLocation.longitude + 0.004);
+      final newDriverPos = ll.LatLng(dLat, dLng);
+
+      if (serverStatus == 'accepted') {
+        final bool justFound = !_driverFound;
+        final double movedMeters = _calculateDistanceMeters(_driverLocation, newDriverPos);
+
+        setState(() {
+          _driverFound = true;
+          _driverLocation = newDriverPos;
+          if (_routePoints.length < 2) {
+            _routePoints = _buildRealisticRoadRoute(newDriverPos, _pickupLocation);
+            _currentRouteIndex = 0;
+          }
+          _updateLiveMetrics(newDriverPos, _pickupLocation);
+        });
+
+        if (justFound) {
+          _lastRoutedDriverPos = newDriverPos;
+          WidgetsBinding.instance.addPostFrameCallback((_) => _fitMapBounds());
+          _tryUpgradeToOsrmRoute();
+        } else if (_lastRoutedDriverPos == null ||
+            _calculateDistanceMeters(_lastRoutedDriverPos!, newDriverPos) > 40) {
+          _lastRoutedDriverPos = newDriverPos;
+          _tryUpgradeToOsrmRoute();
+        }
+      } else if (serverStatus == 'arrived') {
+        setState(() {
+          _driverFound = true;
+          _driverArrived = true;
+          _driverLocation = newDriverPos;
+          _remainingEtaMinutes = 0;
+          _distanceKm = 0.0;
+        });
+
+        if (!_hasNotifiedDriverAlmostArrived) {
+          _hasNotifiedDriverAlmostArrived = true;
+          try {
+            NotificationService.instance.sendDriverAlmostArrivedNotification(
+              driverName: rideProvider.driverName,
+              vehicleModel: rideProvider.carModel,
+              vehicleNumber: rideProvider.vehicleNumber,
+            );
+          } catch (_) {}
+        }
+      } else if (serverStatus == 'started') {
+        if (!_hasStartedRealTrip) {
+          _hasStartedRealTrip = true;
+          await _startLiveTripToDestination(rideProvider, newDriverPos);
+        } else {
+          final dest = _destinationLocation ??
+              ll.LatLng(
+                rideProvider.dropLat ?? (_pickupLocation.latitude + 0.02),
+                rideProvider.dropLng ?? (_pickupLocation.longitude + 0.02),
+              );
+          setState(() {
+            _driverFound = true;
+            _isTripToDestination = true;
+            _driverArrived = false;
+            _driverLocation = newDriverPos;
+            _updateLiveMetrics(newDriverPos, dest);
+          });
+        }
+      } else if (serverStatus == 'completed') {
+        _livePollTimer?.cancel();
+        setState(() {
+          _driverFound = true;
+          _isTripToDestination = true;
+          _driverArrived = true;
+          _isPaymentCompleted = true;
+        });
+        if (!_isTripCompletedScreenShown) {
+          _isTripCompletedScreenShown = true;
+          _navigateToTripCompletedScreen();
+        }
+      }
+    } finally {
+      _isPollInFlight = false;
     }
-    await dialogFuture;
+  }
+
+  void _updateLiveMetrics(ll.LatLng driverPos, ll.LatLng targetPos) {
+    final meters = _calculateDistanceMeters(driverPos, targetPos);
+    _distanceKm = meters / 1000.0;
+    _remainingEtaMinutes = (meters / 350).ceil().clamp(1, _isTripToDestination ? 45 : 15);
+    _driverBearing = _calculateBearing(driverPos, targetPos);
+  }
+
+  Future<void> _startLiveTripToDestination(RideProvider rideProvider, ll.LatLng driverPos) async {
+    final dLat = rideProvider.dropLat ?? (_pickupLocation.latitude + 0.025);
+    final dLng = rideProvider.dropLng ?? (_pickupLocation.longitude + 0.020);
+    final dest = ll.LatLng(dLat, dLng);
+
+    final tripRoute = _buildRealisticRoadRoute(_pickupLocation, dest);
+    setState(() {
+      _driverFound = true;
+      _isTripToDestination = true;
+      _isPaymentCompleted = false;
+      _destinationLocation = dest;
+      _driverLocation = driverPos;
+      _routePoints = tripRoute;
+      _currentRouteIndex = 0;
+      _driverArrived = false;
+      _hasNotifiedDestinationIn1Km = false;
+      _updateLiveMetrics(driverPos, dest);
+    });
+
+    WidgetsBinding.instance.addPostFrameCallback((_) => _fitMapBounds());
+    await _tryUpgradeToOsrmTripRoute(driverPos, dest);
   }
 
   // Generates authentic city street turns (avenues, intersections) between driver and pickup
@@ -453,6 +571,14 @@ class _RideTrackingScreenState extends State<RideTrackingScreen>
               // 1. Full Screen Interactive Leaflet Map with Real Road Polyline
               _buildMapView(rideProvider, vehicle, isAuto, isBike),
 
+              if (!_driverFound)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: _buildSearchingBottomCard(context, rideProvider, vehicle),
+                ),
+
               if (_driverFound) ...[
                 Positioned(
                   top: 0,
@@ -487,6 +613,157 @@ class _RideTrackingScreenState extends State<RideTrackingScreen>
           ),
         );
       },
+    );
+  }
+
+  Widget _buildSearchingBottomCard(
+    BuildContext context,
+    RideProvider rideProvider,
+    VehicleModel vehicle,
+  ) {
+    final lang = Provider.of<LanguageProvider>(context, listen: false);
+    return Container(
+      padding: const EdgeInsets.fromLTRB(20, 18, 20, 26),
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black26,
+            blurRadius: 24,
+            offset: Offset(0, -6),
+          ),
+        ],
+      ),
+      child: SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 44,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: AppColors.border,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Container(
+                  width: 46,
+                  height: 46,
+                  decoration: BoxDecoration(
+                    color: AppColors.yellowLight,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Icon(vehicle.icon, color: AppColors.secondaryRed, size: 26),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        lang.isTamil
+                            ? 'அருகிலுள்ள ${vehicle.name} தேடுகிறது...'
+                            : 'Searching nearby ${vehicle.name}...',
+                        style: GoogleFonts.poppins(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                      Text(
+                        rideProvider.driverFoundNearby
+                            ? 'Request sent to driver within 5 km • Waiting for swipe accept'
+                            : 'Scanning online ${vehicle.name} drivers within 5 km radius',
+                        style: GoogleFonts.inter(
+                          fontSize: 12,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: const LinearProgressIndicator(
+                minHeight: 5,
+                backgroundColor: Color(0xFFFEF3C7),
+                valueColor: AlwaysStoppedAnimation<Color>(AppColors.secondaryRed),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Pickup: ${rideProvider.pickupLocation}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.inter(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Drop: ${rideProvider.dropLocation}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.inter(
+                      fontSize: 12,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              height: 48,
+              child: OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.secondaryRed,
+                  side: const BorderSide(color: AppColors.secondaryRed),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+                onPressed: () {
+                  _livePollTimer?.cancel();
+                  rideProvider.cancelRide();
+                  Navigator.of(context).pop();
+                },
+                child: Text(
+                  lang.isTamil ? 'சவாரியை ரத்து செய்' : 'Cancel Ride Search',
+                  style: GoogleFonts.poppins(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -1172,59 +1449,55 @@ class _RideTrackingScreenState extends State<RideTrackingScreen>
                   ),
                 ),
 
-                // 2. High-Visibility START RIDE OTP Badge ("otp")
-                InkWell(
-                  onTap: () => _handleOtpClicked(context, rideProvider),
-                  borderRadius: BorderRadius.circular(14),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 8,
+                // 2. High-Visibility START RIDE OTP Badge ("otp") - display only
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: _isTripToDestination
+                          ? const [Color(0xFF059669), Color(0xFF047857)]
+                          : const [Color(0xFFD32F2F), Color(0xFFB71C1C)],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
                     ),
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: _isTripToDestination
-                            ? const [Color(0xFF059669), Color(0xFF047857)]
-                            : const [Color(0xFFD32F2F), Color(0xFFB71C1C)],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
+                    borderRadius: BorderRadius.circular(14),
+                    boxShadow: [
+                      BoxShadow(
+                        color: (_isTripToDestination
+                                ? const Color(0xFF10B981)
+                                : AppColors.secondaryRed)
+                            .withValues(alpha: 0.35),
+                        blurRadius: 10,
+                        offset: const Offset(0, 4),
                       ),
-                      borderRadius: BorderRadius.circular(14),
-                      boxShadow: [
-                        BoxShadow(
-                          color: (_isTripToDestination
-                                  ? const Color(0xFF10B981)
-                                  : AppColors.secondaryRed)
-                              .withValues(alpha: 0.35),
-                          blurRadius: 10,
-                          offset: const Offset(0, 4),
+                    ],
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        _isTripToDestination ? 'TRIP ACTIVE' : 'START OTP',
+                        style: GoogleFonts.inter(
+                          fontSize: 9,
+                          fontWeight: FontWeight.w800,
+                          color: const Color(0xFFFFC72C),
+                          letterSpacing: 0.8,
                         ),
-                      ],
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          _isTripToDestination ? 'TRIP ACTIVE' : 'START OTP',
-                          style: GoogleFonts.inter(
-                            fontSize: 9,
-                            fontWeight: FontWeight.w800,
-                            color: const Color(0xFFFFC72C),
-                            letterSpacing: 0.8,
-                          ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        _isTripToDestination ? 'ON TRIP' : rideOtp,
+                        style: GoogleFonts.poppins(
+                          fontSize: _isTripToDestination ? 14 : 18,
+                          fontWeight: FontWeight.w900,
+                          color: Colors.white,
+                          letterSpacing: 1.2,
                         ),
-                        const SizedBox(height: 2),
-                        Text(
-                          _isTripToDestination ? 'ON TRIP' : rideOtp,
-                          style: GoogleFonts.poppins(
-                            fontSize: _isTripToDestination ? 14 : 18,
-                            fontWeight: FontWeight.w900,
-                            color: Colors.white,
-                            letterSpacing: 1.2,
-                          ),
-                        ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
               ],
@@ -2765,73 +3038,6 @@ class _RideTrackingScreenState extends State<RideTrackingScreen>
         ),
       ],
     );
-  }
-
-  // Test Simulation: Handle Driver Entering Start OTP
-  Future<void> _handleOtpClicked(
-    BuildContext context,
-    RideProvider rideProvider,
-  ) async {
-    final vehicle = rideProvider.selectedVehicle;
-
-    final result = await Navigator.push<bool>(
-      context,
-      PageRouteBuilder(
-        opaque: false,
-        transitionDuration: const Duration(milliseconds: 300),
-        pageBuilder: (context, anim1, anim2) => FadeTransition(
-          opacity: anim1,
-          child: RideStartedSplashScreen(
-            rideOtp: rideProvider.rideOtp,
-            driverName: rideProvider.driverName,
-            vehicleName: vehicle.name,
-            vehicleNumber: rideProvider.vehicleNumber,
-            vehicleIcon: vehicle.icon,
-            pickupLocation: rideProvider.pickupLocation,
-            dropLocation: rideProvider.dropLocation,
-          ),
-        ),
-      ),
-    );
-
-    if (result == true && mounted) {
-      _startTripToDestination(rideProvider);
-    }
-  }
-
-  // Starts the live trip: Vehicle moves from Pickup Location to Drop Location
-  Future<void> _startTripToDestination(RideProvider rideProvider) async {
-    final dLat = rideProvider.dropLat ?? (_pickupLocation.latitude + 0.025);
-    final dLng = rideProvider.dropLng ?? (_pickupLocation.longitude + 0.020);
-    final dest = ll.LatLng(dLat, dLng);
-
-    _movementTimer?.cancel();
-
-    // 1. Build road route from Pickup Location -> Drop Location
-    final tripRoute = _buildRealisticRoadRoute(_pickupLocation, dest);
-
-    setState(() {
-      _isTripToDestination = true;
-      _isPaymentCompleted = false;
-      _destinationLocation = dest;
-      _driverLocation = _pickupLocation; // Starts directly from pickup point!
-      _routePoints = tripRoute;
-      _currentRouteIndex = 0;
-      _driverArrived = false;
-      _hasNotifiedDestinationIn1Km = false;
-      _updateDistanceAndBearing();
-    });
-
-    // 2. Adjust camera to frame Pickup and Destination
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _fitMapBounds();
-    });
-
-    // 3. Try live OSRM street route upgrade in background
-    _tryUpgradeToOsrmTripRoute(_pickupLocation, dest);
-
-    // 4. Start vehicle driving simulation along the road from Pickup -> Drop Location!
-    _startRealRoadSimulation();
   }
 
   Future<void> _tryUpgradeToOsrmTripRoute(ll.LatLng start, ll.LatLng end) async {

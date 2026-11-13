@@ -122,6 +122,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
     // Generate random 4-digit OTP
     final random = Random();
     final generatedOtp = (1000 + random.nextInt(9000)).toString();
+    debugPrint('==========================================');
+    debugPrint('🚕 [NAMMA TAXI USER] REGISTER OTP for $phone : $generatedOtp');
+    debugPrint('==========================================');
 
     Navigator.of(context).push(
       MaterialPageRoute(

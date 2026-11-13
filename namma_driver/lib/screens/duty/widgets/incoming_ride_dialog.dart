@@ -19,7 +19,7 @@ class IncomingRideDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final progress = countdown / 15.0;
+    final progress = (countdown / 25.0).clamp(0.0, 1.0);
 
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
@@ -294,69 +294,156 @@ class IncomingRideDialog extends StatelessWidget {
 
             const SizedBox(height: 20),
 
-            // Buttons: Decline & Accept
-            Row(
-              children: [
-                Expanded(
-                  flex: 1,
-                  child: SizedBox(
-                    height: 52,
-                    child: OutlinedButton(
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: AppColors.textSecondary,
-                        side: const BorderSide(color: AppColors.border, width: 1.5),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                      ),
-                      onPressed: onDecline,
-                      child: Text(
-                        'Decline',
-                        style: GoogleFonts.poppins(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
+            // Swipe Left to Accept Slider Drawer
+            _SwipeLeftToAcceptBar(onAccepted: onAccept),
+
+            const SizedBox(height: 10),
+
+            // Decline Button
+            SizedBox(
+              width: double.infinity,
+              height: 44,
+              child: TextButton.icon(
+                style: TextButton.styleFrom(
+                  foregroundColor: AppColors.secondaryRed,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
                   ),
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  flex: 2,
-                  child: SizedBox(
-                    height: 52,
-                    child: ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.primaryYellow,
-                        foregroundColor: Colors.black,
-                        elevation: 3,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                      ),
-                      onPressed: onAccept,
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          const Icon(Icons.check_circle_rounded, size: 20),
-                          const SizedBox(width: 8),
-                          Text(
-                            'Accept Ride',
-                            style: GoogleFonts.poppins(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+                onPressed: onDecline,
+                icon: const Icon(Icons.close_rounded, size: 18),
+                label: Text(
+                  'Decline Request',
+                  style: GoogleFonts.poppins(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
-              ],
+              ),
             ),
           ],
         ),
       ),
+    );
+  }
+}
+
+class _SwipeLeftToAcceptBar extends StatefulWidget {
+  final VoidCallback onAccepted;
+  const _SwipeLeftToAcceptBar({required this.onAccepted});
+
+  @override
+  State<_SwipeLeftToAcceptBar> createState() => _SwipeLeftToAcceptBarState();
+}
+
+class _SwipeLeftToAcceptBarState extends State<_SwipeLeftToAcceptBar> {
+  double _dragPercent = 0.0; // 0.0 = at right start, 1.0 = swiped all the way left
+  bool _triggered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final totalWidth = constraints.maxWidth;
+        const knobSize = 52.0;
+        const padding = 4.0;
+        final maxTravel = (totalWidth - knobSize - padding * 2).clamp(1.0, 1000.0);
+        final rightOffset = padding + (_dragPercent * maxTravel);
+
+        return Container(
+          height: 60,
+          width: totalWidth,
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              colors: [Color(0xFF16A34A), Color(0xFF15803D)],
+              begin: Alignment.centerRight,
+              end: Alignment.centerLeft,
+            ),
+            borderRadius: BorderRadius.circular(30),
+            boxShadow: [
+              BoxShadow(
+                color: const Color(0xFF16A34A).withValues(alpha: 0.35),
+                blurRadius: 12,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              // Center Label
+              Opacity(
+                opacity: (1.0 - _dragPercent * 1.4).clamp(0.0, 1.0),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Icon(Icons.keyboard_double_arrow_left_rounded,
+                        color: Colors.white, size: 22),
+                    const SizedBox(width: 6),
+                    Text(
+                      'Swipe Left to Accept Ride',
+                      style: GoogleFonts.poppins(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+              // Draggable Knob starting on Right, sliding Left
+              Positioned(
+                right: rightOffset,
+                child: GestureDetector(
+                  onHorizontalDragUpdate: (details) {
+                    if (_triggered) return;
+                    setState(() {
+                      // Dragging left gives negative delta.dx
+                      _dragPercent = (_dragPercent - (details.delta.dx / maxTravel))
+                          .clamp(0.0, 1.0);
+                    });
+                  },
+                  onHorizontalDragEnd: (_) {
+                    if (_triggered) return;
+                    if (_dragPercent >= 0.7) {
+                      setState(() {
+                        _dragPercent = 1.0;
+                        _triggered = true;
+                      });
+                      widget.onAccepted();
+                    } else {
+                      setState(() {
+                        _dragPercent = 0.0;
+                      });
+                    }
+                  },
+                  child: Container(
+                    width: knobSize,
+                    height: knobSize,
+                    decoration: const BoxDecoration(
+                      color: AppColors.primaryYellow,
+                      shape: BoxShape.circle,
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black26,
+                          blurRadius: 6,
+                          offset: Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                    child: const Icon(
+                      Icons.arrow_back_rounded,
+                      color: Colors.black,
+                      size: 26,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

@@ -8,12 +8,14 @@ class OtpVerificationDialog extends StatefulWidget {
   final RideRequestModel ride;
   final Function(String otp) onVerify;
   final String errorMessage;
+  final bool isVerifying;
 
   const OtpVerificationDialog({
     super.key,
     required this.ride,
     required this.onVerify,
     this.errorMessage = '',
+    this.isVerifying = false,
   });
 
   @override
@@ -28,19 +30,11 @@ class _OtpVerificationDialogState extends State<OtpVerificationDialog> {
   @override
   void initState() {
     super.initState();
-    // Auto populate passenger OTP (e.g. 7392) for super smooth demo
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _fillOtp(widget.ride.otp);
-    });
-  }
-
-  void _fillOtp(String code) {
-    if (code.length >= 4) {
-      for (int i = 0; i < 4; i++) {
-        _controllers[i].text = code[i];
+      if (mounted) {
+        _focusNodes.first.requestFocus();
       }
-      setState(() {});
-    }
+    });
   }
 
   @override
@@ -135,27 +129,7 @@ class _OtpVerificationDialogState extends State<OtpVerificationDialog> {
               ),
             ),
 
-            const SizedBox(height: 12),
-
-            // Demo Helper Tag
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              decoration: BoxDecoration(
-                color: AppColors.yellowLight,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: AppColors.primaryYellow),
-              ),
-              child: Text(
-                'Passenger OTP: ${widget.ride.otp} (Matches User App)',
-                style: GoogleFonts.poppins(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.secondaryRedDark,
-                ),
-              ),
-            ),
-
-            const SizedBox(height: 20),
+            const SizedBox(height: 18),
 
             // 4 OTP Boxes
             Row(
@@ -235,23 +209,34 @@ class _OtpVerificationDialogState extends State<OtpVerificationDialog> {
                     borderRadius: BorderRadius.circular(14),
                   ),
                 ),
-                onPressed: () {
-                  widget.onVerify(_otp);
-                },
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    const Icon(Icons.play_arrow_rounded, size: 24),
-                    const SizedBox(width: 8),
-                    Text(
-                      'Start Ride',
-                      style: GoogleFonts.poppins(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
+                onPressed: widget.isVerifying
+                    ? null
+                    : () {
+                        widget.onVerify(_otp);
+                      },
+                child: widget.isVerifying
+                    ? const SizedBox(
+                        width: 24,
+                        height: 24,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.5,
+                          color: Colors.black,
+                        ),
+                      )
+                    : Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Icon(Icons.play_arrow_rounded, size: 24),
+                          const SizedBox(width: 8),
+                          Text(
+                            'Verify OTP & Start Ride',
+                            style: GoogleFonts.poppins(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
                       ),
-                    ),
-                  ],
-                ),
               ),
             ),
           ],

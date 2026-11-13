@@ -3,6 +3,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
 import '../../providers/auth_provider.dart';
+import '../../providers/navigation_provider.dart';
 import '../auth/driver_login_screen.dart';
 import '../earnings/bank_account_screen.dart';
 
@@ -275,7 +276,9 @@ class DriverProfileScreen extends StatelessWidget {
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                 ),
                 onPressed: () async {
+                  final navProvider = Provider.of<NavigationProvider>(context, listen: false);
                   await authProvider.logout();
+                  navProvider.resetToHome();
                   if (context.mounted) {
                     Navigator.of(context).pushAndRemoveUntil(
                       MaterialPageRoute(builder: (_) => const DriverLoginScreen()),

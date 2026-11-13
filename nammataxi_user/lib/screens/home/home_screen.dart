@@ -2272,7 +2272,11 @@ class _HomeScreenState extends State<HomeScreen> {
 
                 if (!_validateVehicleSelection(context, rideProvider)) return;
 
-                rideProvider.startBooking();
+                final authProvider = Provider.of<AuthProvider>(context, listen: false);
+                rideProvider.startBooking(
+                  userName: authProvider.displayName,
+                  userPhone: authProvider.displayPhone,
+                );
                 Navigator.push(
                   context,
                   MaterialPageRoute(

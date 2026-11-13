@@ -95,6 +95,38 @@ class RideRequestModel {
     );
   }
 
+  factory RideRequestModel.fromJson(Map<String, dynamic> json) {
+    final statusStr = (json['status'] ?? 'searching').toString().toLowerCase();
+    RideStatus mappedStatus = RideStatus.incoming;
+    if (statusStr == 'accepted') mappedStatus = RideStatus.accepted;
+    if (statusStr == 'arrived') mappedStatus = RideStatus.arrived;
+    if (statusStr == 'started' || statusStr == 'in_progress') mappedStatus = RideStatus.inProgress;
+    if (statusStr == 'completed') mappedStatus = RideStatus.completed;
+    if (statusStr == 'cancelled') mappedStatus = RideStatus.cancelled;
+
+    return RideRequestModel(
+      id: (json['booking_id'] ?? json['id'] ?? '').toString(),
+      passengerName: (json['user_name'] ?? 'Passenger').toString(),
+      passengerPhone: (json['user_phone'] ?? '').toString(),
+      passengerRating: double.tryParse(json['passenger_rating']?.toString() ?? '') ?? 4.9,
+      pickupAddress: (json['pickup_address'] ?? '').toString(),
+      dropAddress: (json['drop_address'] ?? '').toString(),
+      pickupLat: double.tryParse(json['pickup_lat']?.toString() ?? '') ?? 11.0168,
+      pickupLng: double.tryParse(json['pickup_lng']?.toString() ?? '') ?? 76.9558,
+      dropLat: double.tryParse(json['drop_lat']?.toString() ?? '') ?? 11.0264,
+      dropLng: double.tryParse(json['drop_lng']?.toString() ?? '') ?? 77.0125,
+      distanceKm: double.tryParse(json['distance_km']?.toString() ?? '') ?? 5.0,
+      pickupDistanceKm: double.tryParse(json['pickup_distance_km']?.toString() ?? '') ?? 0.5,
+      pickupEtaMins: int.tryParse(json['pickup_eta_mins']?.toString() ?? '') ?? 2,
+      fare: double.tryParse(json['fare_amount']?.toString() ?? '') ?? 50.0,
+      paymentMethod: (json['payment_method'] ?? 'UPI').toString(),
+      otp: (json['otp'] ?? '').toString(),
+      vehicleCategory: (json['vehicle_category'] ?? 'Daily Ride (Mini Cab)').toString(),
+      status: mappedStatus,
+      timestamp: DateTime.tryParse(json['created_at']?.toString() ?? '') ?? DateTime.now(),
+    );
+  }
+
   // Pre-configured mock requests for high-fidelity testing
   static RideRequestModel sampleRide = RideRequestModel(
     id: 'TRIP-CM-8821',

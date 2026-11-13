@@ -1,6 +1,6 @@
 @extends('admin.layout')
 
-@section('title', 'Namma Taxi Settings - DropX Admin')
+@section('title', 'Namma CM Taxi Settings - Admin')
 
 @section('content')
 <div class="space-y-6 max-w-5xl">
@@ -10,11 +10,11 @@
             <div class="inline-flex items-center gap-2 px-2.5 py-1 rounded-md bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-xs font-semibold mb-2">
                 <i class="fa-solid fa-taxi"></i> User App Configuration
             </div>
-            <h1 class="text-2xl font-black text-slate-900 dark:text-white tracking-tight">Namma Taxi Settings</h1>
+            <h1 class="text-2xl font-black text-slate-900 dark:text-white tracking-tight">Namma CM Taxi Settings</h1>
             <p class="text-sm text-slate-500 dark:text-slate-400 mt-0.5">Control pricing rules, ride cancellation policies, SOS helpline, and customer app behaviors</p>
         </div>
         <div class="flex items-center gap-2.5">
-            <button type="button" onclick="simulateSaveSettings()" class="inline-flex items-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white font-semibold text-sm rounded-xl shadow-sm transition">
+            <button type="button" onclick="simulateSaveSettings()" class="btn-namma-gradient inline-flex items-center gap-2 px-5 py-2.5 font-bold text-sm rounded-xl transition">
                 <i class="fa-solid fa-floppy-disk text-xs"></i>
                 <span>Save All Changes</span>
             </button>
@@ -135,7 +135,7 @@
         <!-- 3. Safety Helpline & SOS Support -->
         <div class="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-6 shadow-xs space-y-5">
             <div class="flex items-center gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
-                <div class="w-10 h-10 rounded-xl bg-purple-50 dark:bg-purple-950/50 text-purple-600 dark:text-purple-400 flex items-center justify-center text-lg">
+                <div class="w-10 h-10 rounded-xl bg-red-50 dark:bg-red-950/50 text-red-600 dark:text-red-400 flex items-center justify-center text-lg">
                     <i class="fa-solid fa-shield-heart"></i>
                 </div>
                 <div>

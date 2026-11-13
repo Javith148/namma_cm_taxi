@@ -14,7 +14,7 @@
             <p class="text-sm text-slate-500 dark:text-slate-400 mt-0.5">Configure driver commission rates, broadcast search radius, KYC document checks, and payout rules</p>
         </div>
         <div class="flex items-center gap-2.5">
-            <button type="button" onclick="simulateSaveDriverSettings()" class="inline-flex items-center gap-2 px-5 py-2.5 bg-amber-600 hover:bg-amber-700 active:bg-amber-800 text-white font-semibold text-sm rounded-xl shadow-sm transition">
+            <button type="button" onclick="simulateSaveDriverSettings()" class="btn-namma-gradient inline-flex items-center gap-2 px-5 py-2.5 font-bold text-sm rounded-xl transition">
                 <i class="fa-solid fa-floppy-disk text-xs"></i>
                 <span>Save All Changes</span>
             </button>
@@ -174,7 +174,7 @@
         <!-- 4. Driver Support Hotline & Emergency -->
         <div class="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-6 shadow-xs space-y-5">
             <div class="flex items-center gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
-                <div class="w-10 h-10 rounded-xl bg-purple-50 dark:bg-purple-950/50 text-purple-600 dark:text-purple-400 flex items-center justify-center text-lg">
+                <div class="w-10 h-10 rounded-xl bg-red-50 dark:bg-red-950/50 text-red-600 dark:text-red-400 flex items-center justify-center text-lg">
                     <i class="fa-solid fa-headset"></i>
                 </div>
                 <div>

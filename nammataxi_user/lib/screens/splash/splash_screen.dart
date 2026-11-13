@@ -1,9 +1,8 @@
-import 'dart:async';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
-import '../../core/constants/app_strings.dart';
 import '../../providers/auth_provider.dart';
 import '../auth/login_screen.dart';
 import '../main_layout_screen.dart';
@@ -17,71 +16,98 @@ class SplashScreen extends StatefulWidget {
 
 class _SplashScreenState extends State<SplashScreen>
     with SingleTickerProviderStateMixin {
-  late AnimationController _controller;
-  late Animation<double> _scaleAnimation;
-  late Animation<double> _fadeAnimation;
-  late Animation<double> _pulseAnimation;
+  late final AnimationController _driveController;
+  bool _navigated = false;
+  Future<void>? _authFuture;
 
   @override
   void initState() {
     super.initState();
 
-    _controller = AnimationController(
+    // Steady, calm cruising speed across the entire half-circle road
+    _driveController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1800),
+      duration: const Duration(milliseconds: 4200),
     );
 
-    _scaleAnimation = Tween<double>(begin: 0.6, end: 1.0).animate(
-      CurvedAnimation(
-        parent: _controller,
-        curve: const Interval(0.0, 0.7, curve: Curves.easeOutBack),
-      ),
-    );
-
-    _fadeAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
-      CurvedAnimation(
-        parent: _controller,
-        curve: const Interval(0.2, 0.9, curve: Curves.easeIn),
-      ),
-    );
-
-    _pulseAnimation = Tween<double>(begin: 0.95, end: 1.05).animate(
-      CurvedAnimation(
-        parent: _controller,
-        curve: const Interval(0.7, 1.0, curve: Curves.easeInOut),
-      ),
-    );
-
-    _controller.forward();
-
-    // Check authentication status during animation
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      Provider.of<AuthProvider>(context, listen: false).checkAuthStatus();
-    });
-
-    // Auto-navigate after 2.8 seconds based on login status
-    Timer(const Duration(milliseconds: 2800), () {
-      if (mounted) {
-        final authProvider = Provider.of<AuthProvider>(context, listen: false);
-        final targetScreen = authProvider.isLoggedIn
-            ? const MainLayoutScreen()
-            : const LoginScreen();
-
-        Navigator.of(context).pushReplacement(
-          PageRouteBuilder(
-            transitionDuration: const Duration(milliseconds: 500),
-            pageBuilder: (_, animation, secondaryAnimation) =>
-                FadeTransition(opacity: animation, child: targetScreen),
-          ),
-        );
+    _driveController.addStatusListener((status) {
+      if (status == AnimationStatus.completed) {
+        _navigateNext();
       }
     });
+
+    // Wait for first frame paint + image decoding + cold-boot settle before starting car
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      _authFuture = Provider.of<AuthProvider>(context, listen: false).checkAuthStatus();
+
+      await Future.wait([
+        precacheImage(const AssetImage('assets/vehicles/cab_top.png'), context),
+        precacheImage(const AssetImage('assets/images/app_logo.png'), context),
+      ]);
+
+      await Future.delayed(const Duration(milliseconds: 300));
+      if (!mounted) return;
+      _driveController.forward();
+    });
+  }
+
+  Future<void> _navigateNext() async {
+    if (_navigated || !mounted) return;
+    _navigated = true;
+
+    if (_authFuture != null) {
+      await _authFuture;
+    }
+    if (!mounted) return;
+
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    final targetScreen = authProvider.isLoggedIn
+        ? const MainLayoutScreen()
+        : const LoginScreen();
+
+    Navigator.of(context).pushReplacement(
+      PageRouteBuilder(
+        transitionDuration: const Duration(milliseconds: 450),
+        pageBuilder: (_, animation, secondaryAnimation) =>
+            FadeTransition(opacity: animation, child: targetScreen),
+      ),
+    );
   }
 
   @override
   void dispose() {
-    _controller.dispose();
+    _driveController.dispose();
     super.dispose();
+  }
+
+  /// Builds a smooth, wide half-circle arch road from bottom-left to bottom-right.
+  Path _buildHalfCircleRoadPath(Size size) {
+    final w = size.width;
+    final h = size.height;
+
+    final cx = w * 0.5;
+    final cy = h * 0.96;
+    final rx = w * 0.54; // extends slightly off-edge left & right so road flows offscreen
+    final ry = h * 0.78;
+
+    final path = Path();
+    const steps = 80;
+    const startAngle = math.pi + 0.08;
+    const endAngle = -0.08;
+
+    for (int i = 0; i <= steps; i++) {
+      final t = i / steps;
+      final theta = startAngle + (endAngle - startAngle) * t;
+      final x = cx + rx * math.cos(theta);
+      final y = cy - ry * math.sin(theta);
+      if (i == 0) {
+        path.moveTo(x, y);
+      } else {
+        path.lineTo(x, y);
+      }
+    }
+    return path;
   }
 
   @override
@@ -93,182 +119,306 @@ class _SplashScreenState extends State<SplashScreen>
         decoration: const BoxDecoration(
           gradient: LinearGradient(
             colors: [
-              Color(0xFFFFC107), // Vibrant Taxi Yellow
-              Color(0xFFFFB300), // Taxi Amber
-              Color(0xFFFFA000), // Deep Golden Yellow
+              Color(0xFFFFC107), // Taxi Golden Yellow
+              Color(0xFFF59E0B), // Rich Amber
+              Color(0xFFDC2626), // Namma Crimson Red
+              Color(0xFF991B1B), // Deep Red
             ],
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
+            stops: [0.0, 0.35, 0.72, 1.0],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
           ),
         ),
         child: SafeArea(
           child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const Spacer(flex: 2),
+              const SizedBox(height: 26),
 
-              // Animated Taxi Emblem
-              AnimatedBuilder(
-                animation: _controller,
-                builder: (context, child) {
-                  return Transform.scale(
-                    scale: _scaleAnimation.value * _pulseAnimation.value,
-                    child: FadeTransition(
-                      opacity: _fadeAnimation,
-                      child: child,
+              // Brand Icon Pill at Top
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.14),
+                      blurRadius: 16,
+                      offset: const Offset(0, 6),
                     ),
-                  );
-                },
-                child: Stack(
-                  alignment: Alignment.center,
+                  ],
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    // Outer Red & Yellow Glowing Aura
-                    Container(
-                      width: 150,
-                      height: 150,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: AppColors.secondaryRed.withOpacity(0.15),
-                        boxShadow: [
-                          BoxShadow(
-                            color: AppColors.secondaryRed.withOpacity(0.25),
-                            blurRadius: 40,
-                            spreadRadius: 8,
-                          ),
-                        ],
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(7),
+                      child: Image.asset(
+                        'assets/images/app_logo.png',
+                        width: 28,
+                        height: 28,
+                        fit: BoxFit.cover,
                       ),
                     ),
-
-                    // White Circle Badge with Red Accent Ring
-                    Container(
-                      width: 124,
-                      height: 124,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: AppColors.secondaryRed,
-                          width: 4,
-                        ),
-                        color: AppColors.white,
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.2),
-                            blurRadius: 18,
-                            offset: const Offset(0, 8),
-                          ),
-                        ],
+                    const SizedBox(width: 10),
+                    Text(
+                      'NAMMA ',
+                      style: GoogleFonts.poppins(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w900,
+                        color: AppColors.secondaryRed,
+                        letterSpacing: 0.8,
                       ),
-                      child: ClipOval(
-                        child: Image.asset(
-                          'assets/images/app_logo.png',
-                          fit: BoxFit.cover,
-                          width: 124,
-                          height: 124,
-                        ),
+                    ),
+                    Text(
+                      'CM TAXI',
+                      style: GoogleFonts.poppins(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w900,
+                        color: const Color(0xFF1E293B),
+                        letterSpacing: 0.8,
                       ),
                     ),
                   ],
                 ),
               ),
 
-              const SizedBox(height: 28),
+              const Spacer(flex: 2),
 
-              // App Name (Poppins)
-              FadeTransition(
-                opacity: _fadeAnimation,
+              // Bold Hero Typography matching the Yellow & Red Theme
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
                 child: Column(
                   children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Text(
-                          'NAMMA CM ',
-                          style: GoogleFonts.poppins(
-                            fontSize: 32,
-                            fontWeight: FontWeight.w900,
-                            color: AppColors.secondaryRed,
-                            letterSpacing: 2,
+                    Text(
+                      'FAST • SAFE • RELIABLE',
+                      textAlign: TextAlign.center,
+                      style: GoogleFonts.poppins(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        color: const Color(0xFFFFF8E1),
+                        letterSpacing: 2.2,
+                        shadows: [
+                          Shadow(
+                            color: Colors.black.withValues(alpha: 0.28),
+                            blurRadius: 6,
+                            offset: const Offset(0, 2),
                           ),
-                        ),
-                        Text(
-                          'TAXI',
-                          style: GoogleFonts.poppins(
-                            fontSize: 34,
-                            fontWeight: FontWeight.w900,
-                            color: AppColors.textPrimary,
-                            letterSpacing: 2,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    // Tamil subtitle & English tagline
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: AppColors.white.withOpacity(0.4),
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Text(
-                        'உங்கள் பயணம், நம்ம பொறுப்பு',
-                        style: GoogleFonts.inter(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.secondaryRedDark,
-                          letterSpacing: 0.5,
-                        ),
+                        ],
                       ),
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      AppStrings.subTagline,
-                      style: GoogleFonts.inter(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: Colors.black87,
+                      'NAMMA CM',
+                      textAlign: TextAlign.center,
+                      style: GoogleFonts.poppins(
+                        fontSize: 38,
+                        fontWeight: FontWeight.w900,
+                        height: 1.05,
+                        color: Colors.white,
                         letterSpacing: 1.2,
+                        shadows: [
+                          Shadow(
+                            color: Colors.black.withValues(alpha: 0.32),
+                            blurRadius: 12,
+                            offset: const Offset(0, 4),
+                          ),
+                        ],
                       ),
                     ),
-                  ],
-                ),
-              ),
-
-              const Spacer(flex: 2),
-
-              // Bottom Loader with Red Secondary Accent
-              FadeTransition(
-                opacity: _fadeAnimation,
-                child: Column(
-                  children: [
-                    const SizedBox(
-                      width: 38,
-                      height: 38,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 3.5,
-                        valueColor: AlwaysStoppedAnimation<Color>(
-                          AppColors.secondaryRed,
-                        ),
-                        backgroundColor: AppColors.white,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
                     Text(
-                      'Starting your ride experience...',
-                      style: GoogleFonts.inter(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: Colors.black87,
+                      'TAXI',
+                      textAlign: TextAlign.center,
+                      style: GoogleFonts.poppins(
+                        fontSize: 48,
+                        fontWeight: FontWeight.w900,
+                        height: 1.0,
+                        color: const Color(0xFFFFE082),
+                        letterSpacing: 2.5,
+                        shadows: [
+                          Shadow(
+                            color: Colors.black.withValues(alpha: 0.35),
+                            blurRadius: 12,
+                            offset: const Offset(0, 4),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(24),
+                      ),
+                      child: Text(
+                        'Your Ride, Just a Tap Away',
+                        style: GoogleFonts.inter(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                          letterSpacing: 0.4,
+                        ),
                       ),
                     ),
                   ],
                 ),
               ),
 
-              const SizedBox(height: 40),
+              const Spacer(flex: 1),
+
+              // Wide Half-Circle Road with Strong Shadow & Large Cruising Taxi
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final width = constraints.maxWidth;
+                  final roadHeight = math.min(width * 0.72, 300.0);
+                  final roadSize = Size(width, roadHeight);
+                  final roadPath = _buildHalfCircleRoadPath(roadSize);
+                  final metrics = roadPath.computeMetrics().toList();
+                  final metric = metrics.isNotEmpty ? metrics.first : null;
+
+                  return SizedBox(
+                    width: width,
+                    height: roadHeight,
+                    child: AnimatedBuilder(
+                      animation: _driveController,
+                      builder: (context, child) {
+                        Offset cabPos = Offset(-80, roadHeight * 0.85);
+                        double cabAngle = 0.0;
+
+                        if (metric != null && metric.length > 0) {
+                          final dist = _driveController.value * metric.length;
+                          final tangent = metric.getTangentForOffset(dist);
+                          if (tangent != null) {
+                            cabPos = tangent.position;
+                            final dx = tangent.vector.dx;
+                            final dy = tangent.vector.dy;
+                            // cab_top.png faces UP (-pi/2); add pi/2 to align clockwise with tangent vector
+                            cabAngle = math.atan2(dy, dx) + (math.pi / 2);
+                          }
+                        }
+
+                        const cabSize = 94.0;
+                        return Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            CustomPaint(
+                              size: roadSize,
+                              painter: _HalfCircleRoadPainter(roadPath: roadPath),
+                            ),
+                            Positioned(
+                              left: cabPos.dx - (cabSize / 2),
+                              top: cabPos.dy - (cabSize / 2),
+                              child: Transform.rotate(
+                                angle: cabAngle,
+                                child: Container(
+                                  width: cabSize,
+                                  height: cabSize,
+                                  decoration: BoxDecoration(
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: Colors.black.withValues(alpha: 0.42),
+                                        blurRadius: 14,
+                                        offset: const Offset(0, 6),
+                                      ),
+                                    ],
+                                  ),
+                                  child: Image.asset(
+                                    'assets/vehicles/cab_top.png',
+                                    fit: BoxFit.contain,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                  );
+                },
+              ),
+
+              const SizedBox(height: 16),
             ],
           ),
         ),
       ),
     );
   }
+}
+
+class _HalfCircleRoadPainter extends CustomPainter {
+  final Path roadPath;
+
+  const _HalfCircleRoadPainter({required this.roadPath});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    // 1. Deep realistic ambient drop shadow beneath the wide half-circle road
+    final outerShadowPaint = Paint()
+      ..color = Colors.black.withValues(alpha: 0.30)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 76
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 14);
+    canvas.drawPath(roadPath.shift(const Offset(0, 12)), outerShadowPaint);
+
+    // 2. Crisp tighter contact shadow directly under road edge
+    final tightShadowPaint = Paint()
+      ..color = Colors.black.withValues(alpha: 0.22)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 66
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4);
+    canvas.drawPath(roadPath.shift(const Offset(0, 5)), tightShadowPaint);
+
+    // 3. Bright golden-cream outer curb border
+    final curbPaint = Paint()
+      ..color = const Color(0xFFFFECB3)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 62
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    canvas.drawPath(roadPath, curbPaint);
+
+    // 4. Wide dark charcoal asphalt highway surface
+    final asphaltPaint = Paint()
+      ..color = const Color(0xFF1C1C1E)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 52
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    canvas.drawPath(roadPath, asphaltPaint);
+
+    // 5. Bold dashed center lane divider
+    final dashPaint = Paint()
+      ..color = const Color(0xFFFFF8E1).withValues(alpha: 0.92)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 4.2
+      ..strokeCap = StrokeCap.round;
+
+    for (final metric in roadPath.computeMetrics()) {
+      const dashLength = 18.0;
+      const gapLength = 14.0;
+      double distance = 0.0;
+      while (distance < metric.length) {
+        final next = math.min(distance + dashLength, metric.length);
+        final segment = metric.extractPath(distance, next);
+        canvas.drawPath(segment, dashPaint);
+        distance += dashLength + gapLength;
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _HalfCircleRoadPainter oldDelegate) =>
+      oldDelegate.roadPath != roadPath;
 }

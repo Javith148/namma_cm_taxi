@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -5,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
 import '../../models/driver_model.dart';
 import '../../providers/auth_provider.dart';
+import '../../providers/navigation_provider.dart';
 import '../main_layout_screen.dart';
 import 'driver_login_screen.dart';
 import 'driver_registration_screen.dart';
@@ -18,23 +20,67 @@ class PendingApprovalScreen extends StatefulWidget {
 
 class _PendingApprovalScreenState extends State<PendingApprovalScreen> {
   bool _isChecking = false;
+  bool _isAutoChecking = false;
+  bool _hasNavigated = false;
+  Timer? _pollTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _autoPollApproval();
+    });
+    _pollTimer = Timer.periodic(const Duration(seconds: 3), (_) {
+      _autoPollApproval();
+    });
+  }
+
+  @override
+  void dispose() {
+    _pollTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _autoPollApproval() async {
+    if (!mounted || _isAutoChecking || _hasNavigated) return;
+    _isAutoChecking = true;
+    try {
+      final auth = Provider.of<AuthProvider>(context, listen: false);
+      await auth.refreshApprovalStatus();
+      if (auth.isApproved && mounted && !_hasNavigated) {
+        _navigateToHome();
+      }
+    } catch (_) {
+    } finally {
+      _isAutoChecking = false;
+    }
+  }
+
+  void _navigateToHome() {
+    if (_hasNavigated || !mounted) return;
+    _hasNavigated = true;
+    _pollTimer?.cancel();
+    Provider.of<NavigationProvider>(context, listen: false).resetToHome();
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('🎉 Congratulations! Your account has been approved by the Admin.'),
+        backgroundColor: AppColors.success,
+      ),
+    );
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const MainLayoutScreen()),
+      (route) => false,
+    );
+  }
 
   Future<void> _checkStatus(AuthProvider auth) async {
     setState(() => _isChecking = true);
     await auth.refreshApprovalStatus();
+    if (!mounted) return;
     setState(() => _isChecking = false);
 
     if (auth.isApproved && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('🎉 Congratulations! Your account has been approved by the Admin.'),
-          backgroundColor: AppColors.success,
-        ),
-      );
-      Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute(builder: (_) => const MainLayoutScreen()),
-        (route) => false,
-      );
+      _navigateToHome();
     } else if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(

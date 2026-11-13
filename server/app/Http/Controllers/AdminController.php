@@ -15,7 +15,7 @@ use Illuminate\Support\Facades\Hash;
 class AdminController extends Controller
 {
     /**
-     * Get currently authenticated admin or null
+     * Get currently authenticated admin or null (no auto-login fallback)
      */
     protected function getAuthenticatedAdmin()
     {
@@ -33,6 +33,7 @@ class AdminController extends Controller
             if ($decoded && isset($decoded->sub)) {
                 $admin = NammaAdmin::where('id', $decoded->sub)
                     ->where('status', 'active')
+                    ->where('jwt_token', $token)
                     ->first();
                 if ($admin) {
                     session(['admin_id' => $admin->id]);
@@ -41,61 +42,87 @@ class AdminController extends Controller
             }
         }
 
-        // Auto-login fallback to default super admin if none selected yet
-        $default = NammaAdmin::where('role', 'super_admin')->first();
-        if ($default) {
-            session(['admin_id' => $default->id]);
-            return $default;
-        }
-
         return null;
     }
 
     /**
-     * Show Admin Login Page
+     * Show Admin Login Page (/login)
      */
     public function showLogin()
     {
+        $stayLoggedIn = session('admin_stay_login') || request()->cookie('admin_stay_login') === '1';
+        if ($stayLoggedIn && $this->getAuthenticatedAdmin()) {
+            return redirect('/admin');
+        }
+
         return view('admin.login');
     }
 
     /**
-     * Handle Admin Login with 2-Day JWT Token stored in DB
+     * Handle Admin Login with validation and optional Stay in login persistence
      */
     public function handleLogin(Request $request)
     {
         $request->validate([
-            'email' => 'required|email',
-            'password' => 'required',
+            'email' => ['required', 'email:rfc'],
+            'password' => ['required', 'string', 'min:4'],
+        ], [
+            'email.required' => 'Please enter your email address.',
+            'email.email' => 'Please enter a valid email address.',
+            'password.required' => 'Please enter your password.',
+            'password.min' => 'Password must be at least 4 characters.',
         ]);
 
         $admin = NammaAdmin::where('email', trim($request->email))->first();
 
         if (!$admin || !Hash::check($request->password, $admin->password)) {
-            return redirect()->back()->with('error', 'Invalid email or password. Please verify credentials.');
+            return redirect('/login')
+                ->withInput($request->only('email'))
+                ->with('error', 'Invalid email or password. Please verify credentials.');
         }
 
         if ($admin->status !== 'active') {
-            return redirect()->back()->with('error', 'This admin account has been suspended. Please contact Super Admin.');
+            return redirect('/login')
+                ->withInput($request->only('email'))
+                ->with('error', 'This admin account has been suspended. Please contact Super Admin.');
         }
 
-        // Generate 2-Day JWT Token
+        $stayLoggedIn = $request->boolean('stay_logged_in');
+
+        // Generate JWT Token and store in DB
         $token = JwtService::generateAdminToken($admin, 2);
         $expiresAt = now()->addDays(2);
 
-        // Store JWT token and expiration in DB
         $admin->update([
             'jwt_token' => $token,
             'token_expires_at' => $expiresAt,
             'last_login_at' => now(),
         ]);
 
-        session(['admin_id' => $admin->id]);
+        if ($stayLoggedIn) {
+            session([
+                'admin_id' => $admin->id,
+                'admin_stay_login' => true,
+            ]);
 
-        // Attach cookie for 2 days (2880 minutes)
+            return redirect('/admin')
+                ->cookie('admin_token', $token, 2880)
+                ->cookie('admin_stay_login', '1', 2880, '/', null, false, false)
+                ->with('success', "Welcome back, {$admin->name}!");
+        }
+
+        // Session-only login (when Stay in login is unchecked: dies on tab/browser close)
+        config(['session.expire_on_close' => true]);
+        session([
+            'admin_id' => $admin->id,
+            'admin_stay_login' => false,
+            'just_logged_in' => true,
+        ]);
+
         return redirect('/admin')
-            ->cookie('admin_token', $token, 2880)
-            ->with('success', "Welcome back, {$admin->name}! Authenticated with 2-day JWT token.");
+            ->cookie('admin_token', $token, 0)
+            ->withoutCookie('admin_stay_login')
+            ->with('success', "Welcome back, {$admin->name}!");
     }
 
     /**
@@ -107,20 +134,34 @@ class AdminController extends Controller
         if ($adminId) {
             NammaAdmin::where('id', $adminId)->update(['jwt_token' => null]);
         }
-        session()->forget('admin_id');
+        session()->forget(['admin_id', 'admin_stay_login', 'just_logged_in']);
 
-        return redirect('/admin/login')
+        return redirect('/login')
             ->withoutCookie('admin_token')
+            ->withoutCookie('admin_stay_login')
             ->with('success', 'Logged out successfully.');
     }
 
     /**
-     * Super Admin & Admin Team Management (CRUD)
+     * Super Admin & Admin Team Management (CRUD + Search)
      */
-    public function admins()
+    public function admins(Request $request)
     {
         $currentAdmin = $this->getAuthenticatedAdmin();
-        $admins = NammaAdmin::orderBy('created_at', 'desc')->paginate(10);
+        $query = NammaAdmin::query();
+
+        if ($request->filled('search')) {
+            $s = '%' . strtolower(trim($request->search)) . '%';
+            $query->where(function ($q) use ($s) {
+                $q->whereRaw('LOWER(name) LIKE ?', [$s])
+                  ->orWhereRaw('LOWER(email) LIKE ?', [$s])
+                  ->orWhereRaw('LOWER(COALESCE(phone, \'\')) LIKE ?', [$s])
+                  ->orWhereRaw('LOWER(role) LIKE ?', [$s])
+                  ->orWhereRaw('LOWER(status) LIKE ?', [$s]);
+            });
+        }
+
+        $admins = $query->orderBy('created_at', 'desc')->paginate(10)->withQueryString();
         return view('admin.admins', compact('admins', 'currentAdmin'));
     }
 
@@ -279,14 +320,19 @@ class AdminController extends Controller
         }
 
         if ($request->filled('search')) {
-            $s = trim($request->search);
+            $s = '%' . strtolower(trim($request->search)) . '%';
             $query->where(function ($q) use ($s) {
-                $q->where('name', 'like', "%{$s}%")
-                  ->orWhere('phone', 'like', "%{$s}%")
-                  ->orWhere('driver_id', 'like', "%{$s}%")
-                  ->orWhere('vehicle_number', 'like', "%{$s}%")
-                  ->orWhere('license_number', 'like', "%{$s}%")
-                  ->orWhere('area', 'like', "%{$s}%");
+                $q->whereRaw('LOWER(COALESCE(name, \'\')) LIKE ?', [$s])
+                  ->orWhereRaw('LOWER(COALESCE(phone, \'\')) LIKE ?', [$s])
+                  ->orWhereRaw('LOWER(COALESCE(driver_id, \'\')) LIKE ?', [$s])
+                  ->orWhereRaw('LOWER(COALESCE(email, \'\')) LIKE ?', [$s])
+                  ->orWhereRaw('LOWER(COALESCE(vehicle_number, \'\')) LIKE ?', [$s])
+                  ->orWhereRaw('LOWER(COALESCE(vehicle_model, \'\')) LIKE ?', [$s])
+                  ->orWhereRaw('LOWER(COALESCE(vehicle_category, \'\')) LIKE ?', [$s])
+                  ->orWhereRaw('LOWER(COALESCE(license_number, \'\')) LIKE ?', [$s])
+                  ->orWhereRaw('LOWER(COALESCE(area, \'\')) LIKE ?', [$s])
+                  ->orWhereRaw('LOWER(COALESCE(city, \'\')) LIKE ?', [$s])
+                  ->orWhereRaw('LOWER(COALESCE(district, \'\')) LIKE ?', [$s]);
             });
         }
 
@@ -304,73 +350,136 @@ class AdminController extends Controller
     }
 
     /**
+     * Save uploaded driver document file into public/media/drivers and return public URL
+     */
+    protected function uploadDriverDocument(Request $request, string $field, string $tag, ?string $existing = null): ?string
+    {
+        if (!$request->hasFile($field)) {
+            return $existing;
+        }
+
+        $mediaDir = public_path('media/drivers');
+        if (!file_exists($mediaDir)) {
+            mkdir($mediaDir, 0777, true);
+        }
+
+        $file = $request->file($field);
+        $ext = strtolower($file->getClientOriginalExtension() ?: 'jpg');
+        $fname = time() . "_{$tag}_" . uniqid() . '.' . $ext;
+        $file->move($mediaDir, $fname);
+
+        return url('media/drivers/' . $fname);
+    }
+
+    /**
      * Store New Driver Partner directly from Admin Panel (Matches Driver App Register Form)
      */
     public function storeDriver(Request $request)
     {
         $request->validate([
-            'name' => 'required|string|max:100',
-            'phone' => 'required|string|max:20|unique:namma_driver_registers,phone',
+            'name'             => 'required|string|max:100',
+            'phone'            => 'required|string|max:20',
             'vehicle_category' => 'required|string',
-            'vehicle_model' => 'required|string',
-            'vehicle_number' => 'required|string|unique:namma_driver_registers,vehicle_number',
-            'license_number' => 'required|string|unique:namma_driver_registers,license_number',
+            'vehicle_model'    => 'required|string',
+            'vehicle_number'   => 'required|string|unique:namma_driver_registers,vehicle_number',
+            'license_number'   => 'required|string|unique:namma_driver_registers,license_number',
+            'profile_photo'    => 'nullable|file|mimes:jpg,jpeg,png,webp|max:5120',
+            'license_front'    => 'nullable|file|mimes:jpg,jpeg,png,webp,pdf|max:5120',
+            'license_back'     => 'nullable|file|mimes:jpg,jpeg,png,webp,pdf|max:5120',
+            'rc_book'          => 'nullable|file|mimes:jpg,jpeg,png,webp,pdf|max:5120',
         ]);
 
-        // Generate sequential Driver ID
-        $driverCount = NammaDriverRegister::count() + 1;
-        $driverId = 'DRV-TN-' . $driverCount;
+        $digits = preg_replace('/\D/', '', $request->phone);
+        $normalizedPhone = strlen($digits) >= 10 ? substr($digits, -10) : $digits;
+
+        if (NammaDriverRegister::where('phone', 'LIKE', "%{$normalizedPhone}%")->exists()) {
+            return redirect()->back()->with('error', 'This mobile number is already registered.');
+        }
+
+        // Generate sequential Driver ID based on max id
+        $lastId = NammaDriverRegister::max('id') ?? 0;
+        $driverId = 'DRV-TN-' . ($lastId + 1);
+
+        $profilePhotoUrl = $this->uploadDriverDocument($request, 'profile_photo', 'photo');
+        $dlFrontUrl      = $this->uploadDriverDocument($request, 'license_front', 'dl_front');
+        $dlBackUrl       = $this->uploadDriverDocument($request, 'license_back', 'dl_back');
+        $rcBookUrl       = $this->uploadDriverDocument($request, 'rc_book', 'rc');
 
         NammaDriverRegister::create([
-            'driver_id' => $driverId,
-            'name' => trim($request->name),
-            'phone' => trim($request->phone),
-            'email' => $request->email ? trim($request->email) : null,
-            'city' => $request->city ?? 'Coimbatore',
-            'district' => $request->district ?? 'Coimbatore',
-            'area' => $request->area ? trim($request->area) : 'Perur',
-            'vehicle_category' => $request->vehicle_category,
-            'vehicle_model' => trim($request->vehicle_model),
-            'vehicle_number' => strtoupper(trim($request->vehicle_number)),
-            'license_number' => strtoupper(trim($request->license_number)),
-            'account_status' => 'approved',
-            'bank_name' => $request->bank_name,
-            'branch_name' => $request->branch_name,
-            'account_number' => $request->account_number,
-            'ifsc_code' => $request->ifsc_code,
+            'driver_id'           => $driverId,
+            'name'                => trim($request->name),
+            'phone'               => $normalizedPhone,
+            'email'               => $request->email ? trim($request->email) : null,
+            'city'                => $request->city ?? $request->district ?? 'Coimbatore',
+            'district'            => $request->district ?? 'Coimbatore',
+            'area'                => $request->area ? trim($request->area) : 'Perur',
+            'vehicle_category'    => $request->vehicle_category,
+            'vehicle_model'       => trim($request->vehicle_model),
+            'vehicle_number'      => strtoupper(trim($request->vehicle_number)),
+            'license_number'      => strtoupper(trim($request->license_number)),
+            'profile_photo_path'  => $profilePhotoUrl,
+            'license_front_path'  => $dlFrontUrl,
+            'license_back_path'   => $dlBackUrl,
+            'rc_book_path'        => $rcBookUrl,
+            'account_status'      => 'approved',
+            'bank_name'           => $request->bank_name,
+            'branch_name'         => $request->branch_name,
+            'account_number'      => $request->account_number,
+            'ifsc_code'           => $request->ifsc_code,
             'account_holder_name' => $request->account_holder_name ?? trim($request->name),
-            'payment_method' => 'razorpay_upi',
-            'payment_status' => 'completed',
-            'payment_amount' => 10.00,
-            'payment_txn_id' => 'RZP_ADMIN_' . time(),
-            'rating' => 5.0,
-            'total_trips' => 0,
-            'wallet_balance' => 0.0,
-            'is_online' => false,
+            'payment_method'      => 'razorpay_upi',
+            'payment_status'      => 'completed',
+            'payment_amount'      => 10.00,
+            'payment_txn_id'      => 'RZP_ADMIN_' . time(),
+            'rating'              => 5.0,
+            'total_trips'         => 0,
+            'wallet_balance'      => 0.0,
+            'is_online'           => false,
         ]);
 
-        return redirect()->back()->with('success', "New Driver Partner {$driverId} ({$request->name}) registered successfully!");
+        return redirect()->back()->with('success', "New Driver Partner {$driverId} ({$request->name}) registered with KYC documents!");
     }
 
     /**
-     * Update Driver Partner details
+     * Update Driver Partner details & optional KYC documents
      */
     public function updateDriver(Request $request, $id)
     {
         $driver = NammaDriverRegister::findOrFail($id);
 
+        $request->validate([
+            'profile_photo' => 'nullable|file|mimes:jpg,jpeg,png,webp|max:5120',
+            'license_front' => 'nullable|file|mimes:jpg,jpeg,png,webp,pdf|max:5120',
+            'license_back'  => 'nullable|file|mimes:jpg,jpeg,png,webp,pdf|max:5120',
+            'rc_book'       => 'nullable|file|mimes:jpg,jpeg,png,webp,pdf|max:5120',
+        ]);
+
+        $digits = preg_replace('/\D/', '', $request->phone ?? '');
+        $normalizedPhone = strlen($digits) >= 10 ? substr($digits, -10) : $digits;
+
+        $duplicatePhone = NammaDriverRegister::where('id', '!=', $id)
+            ->where('phone', 'LIKE', "%{$normalizedPhone}%")
+            ->exists();
+        if ($duplicatePhone) {
+            return redirect()->back()->with('error', 'This mobile number is already registered.');
+        }
+
         $driver->update([
-            'name' => trim($request->name),
-            'phone' => trim($request->phone),
-            'email' => $request->email ? trim($request->email) : null,
-            'area' => $request->area ? trim($request->area) : $driver->area,
-            'vehicle_category' => $request->vehicle_category ?? $driver->vehicle_category,
-            'vehicle_model' => trim($request->vehicle_model),
-            'vehicle_number' => strtoupper(trim($request->vehicle_number)),
-            'license_number' => strtoupper(trim($request->license_number)),
-            'bank_name' => $request->bank_name ?? $driver->bank_name,
-            'account_number' => $request->account_number ?? $driver->account_number,
-            'ifsc_code' => $request->ifsc_code ?? $driver->ifsc_code,
+            'name'               => trim($request->name),
+            'phone'              => $normalizedPhone,
+            'email'              => $request->email ? trim($request->email) : null,
+            'area'               => $request->area ? trim($request->area) : $driver->area,
+            'vehicle_category'   => $request->vehicle_category ?? $driver->vehicle_category,
+            'vehicle_model'      => trim($request->vehicle_model),
+            'vehicle_number'     => strtoupper(trim($request->vehicle_number)),
+            'license_number'     => strtoupper(trim($request->license_number)),
+            'bank_name'          => $request->bank_name ?? $driver->bank_name,
+            'account_number'     => $request->account_number ?? $driver->account_number,
+            'ifsc_code'          => $request->ifsc_code ?? $driver->ifsc_code,
+            'profile_photo_path' => $this->uploadDriverDocument($request, 'profile_photo', 'photo', $driver->profile_photo_path),
+            'license_front_path' => $this->uploadDriverDocument($request, 'license_front', 'dl_front', $driver->license_front_path),
+            'license_back_path'  => $this->uploadDriverDocument($request, 'license_back', 'dl_back', $driver->license_back_path),
+            'rc_book_path'       => $this->uploadDriverDocument($request, 'rc_book', 'rc', $driver->rc_book_path),
         ]);
 
         return redirect()->back()->with('success', "Driver {$driver->driver_id} details updated successfully!");
@@ -451,10 +560,12 @@ class AdminController extends Controller
         $query = NammaUserRegister::query();
 
         if ($request->filled('search')) {
-            $s = trim($request->search);
+            $s = '%' . strtolower(trim($request->search)) . '%';
             $query->where(function ($q) use ($s) {
-                $q->where('name', 'like', "%{$s}%")
-                  ->orWhere('email', 'like', "%{$s}%");
+                $q->whereRaw('LOWER(COALESCE(name, \'\')) LIKE ?', [$s])
+                  ->orWhereRaw('LOWER(COALESCE(email, \'\')) LIKE ?', [$s])
+                  ->orWhereRaw('LOWER(COALESCE(phone, \'\')) LIKE ?', [$s])
+                  ->orWhereRaw('LOWER(COALESCE(gender, \'\')) LIKE ?', [$s]);
             });
         }
 
@@ -477,7 +588,7 @@ class AdminController extends Controller
     }
 
     /**
-     * Trips (Renamed from Trips & Dispatch)
+     * Trips List + Full Search
      */
     public function rides(Request $request)
     {
@@ -485,17 +596,26 @@ class AdminController extends Controller
         $query = NammaRide::query();
 
         if ($request->filled('status') && $request->status !== 'all') {
-            $query->where('status', $request->status);
+            if ($request->status === 'in_progress') {
+                $query->whereIn('status', ['accepted', 'arrived', 'in_progress']);
+            } else {
+                $query->where('status', $request->status);
+            }
         }
 
         if ($request->filled('search')) {
-            $s = trim($request->search);
+            $s = '%' . strtolower(trim($request->search)) . '%';
             $query->where(function ($q) use ($s) {
-                $q->where('booking_id', 'like', "%{$s}%")
-                  ->orWhere('user_name', 'like', "%{$s}%")
-                  ->orWhere('driver_name', 'like', "%{$s}%")
-                  ->orWhere('pickup_address', 'like', "%{$s}%")
-                  ->orWhere('drop_address', 'like', "%{$s}%");
+                $q->whereRaw('LOWER(COALESCE(booking_id, \'\')) LIKE ?', [$s])
+                  ->orWhereRaw('LOWER(COALESCE(user_name, \'\')) LIKE ?', [$s])
+                  ->orWhereRaw('LOWER(COALESCE(user_phone, \'\')) LIKE ?', [$s])
+                  ->orWhereRaw('LOWER(COALESCE(driver_name, \'\')) LIKE ?', [$s])
+                  ->orWhereRaw('LOWER(COALESCE(driver_phone, \'\')) LIKE ?', [$s])
+                  ->orWhereRaw('LOWER(COALESCE(pickup_address, \'\')) LIKE ?', [$s])
+                  ->orWhereRaw('LOWER(COALESCE(drop_address, \'\')) LIKE ?', [$s])
+                  ->orWhereRaw('LOWER(COALESCE(vehicle_category, \'\')) LIKE ?', [$s])
+                  ->orWhereRaw('LOWER(COALESCE(otp, \'\')) LIKE ?', [$s])
+                  ->orWhereRaw('LOWER(COALESCE(status, \'\')) LIKE ?', [$s]);
             });
         }
 
@@ -547,111 +667,217 @@ class AdminController extends Controller
     }
 
     /**
-     * Zone (Renamed from Coimbatore Zones) with Map & Driver Locator
+     * Zone with Google Map & Real-Time Online Driver Locator (No Hubs, No Dummy Data)
      */
     public function areas()
     {
         $currentAdmin = $this->getAuthenticatedAdmin();
 
         $districts = [
-            'Coimbatore' => [
-                'name' => 'Coimbatore',
-                'lat' => 11.0168,
-                'lng' => 76.9558,
-                'zoom' => 13,
-                'hubs' => [
-                    ['name' => 'Gandhipuram', 'zone' => 'Central Hub', 'lat' => 11.0183, 'lng' => 76.9725],
-                    ['name' => 'RS Puram', 'zone' => 'West Zone', 'lat' => 11.0086, 'lng' => 76.9469],
-                    ['name' => 'Peelamedu', 'zone' => 'East Zone (Airport)', 'lat' => 11.0264, 'lng' => 77.0125],
-                    ['name' => 'Perur', 'zone' => 'South-West Hub', 'lat' => 10.9708, 'lng' => 76.9142],
-                    ['name' => 'Kovai Pudur', 'zone' => 'South Zone', 'lat' => 10.9385, 'lng' => 76.9421],
-                    ['name' => 'Singanallur', 'zone' => 'South-East Zone', 'lat' => 10.9995, 'lng' => 77.0267],
-                    ['name' => 'Saravanampatti', 'zone' => 'North Zone (IT Corridor)', 'lat' => 11.0805, 'lng' => 76.9961],
-                    ['name' => 'Ukkadam', 'zone' => 'Central-South', 'lat' => 10.9912, 'lng' => 76.9628],
-                    ['name' => 'Saibaba Colony', 'zone' => 'North-West', 'lat' => 11.0269, 'lng' => 76.9442],
-                    ['name' => 'Thudiyalur', 'zone' => 'North Hub', 'lat' => 11.0772, 'lng' => 76.9389],
-                    ['name' => 'Vadavalli', 'zone' => 'West Hub', 'lat' => 11.0206, 'lng' => 76.9031],
-                    ['name' => 'Ganapathy', 'zone' => 'Central-East', 'lat' => 11.0372, 'lng' => 76.9822],
-                    ['name' => 'Sulur', 'zone' => 'East Suburb', 'lat' => 11.0245, 'lng' => 77.1264],
-                    ['name' => 'Pollachi Road', 'zone' => 'South Corridor', 'lat' => 10.8789, 'lng' => 76.9821],
-                ],
-            ],
-            'Chennai' => [
-                'name' => 'Chennai',
-                'lat' => 13.0827,
-                'lng' => 80.2707,
-                'zoom' => 12,
-                'hubs' => [
-                    ['name' => 'Vadapalani', 'zone' => 'Central West', 'lat' => 13.0524, 'lng' => 80.2120],
-                    ['name' => 'T Nagar', 'zone' => 'Commercial Hub', 'lat' => 13.0418, 'lng' => 80.2341],
-                    ['name' => 'Anna Nagar', 'zone' => 'North West', 'lat' => 13.0850, 'lng' => 80.2101],
-                    ['name' => 'Guindy', 'zone' => 'Industrial / Transit', 'lat' => 13.0067, 'lng' => 80.2025],
-                    ['name' => 'Velachery', 'zone' => 'South Zone', 'lat' => 12.9815, 'lng' => 80.2180],
-                    ['name' => 'OMR (IT Corridor)', 'zone' => 'Expressway', 'lat' => 12.9150, 'lng' => 80.2310],
-                ],
-            ],
-            'Madurai' => [
-                'name' => 'Madurai',
-                'lat' => 9.9252,
-                'lng' => 78.1198,
-                'zoom' => 13,
-                'hubs' => [
-                    ['name' => 'Goripalayam', 'zone' => 'Central North', 'lat' => 9.9320, 'lng' => 78.1310],
-                    ['name' => 'Mattuthavani', 'zone' => 'Bus Terminal', 'lat' => 9.9485, 'lng' => 78.1560],
-                    ['name' => 'Simmakkal', 'zone' => 'Heritage Central', 'lat' => 9.9275, 'lng' => 78.1250],
-                    ['name' => 'KK Nagar', 'zone' => 'East Zone', 'lat' => 9.9230, 'lng' => 78.1480],
-                ],
-            ],
-            'Salem' => [
-                'name' => 'Salem',
-                'lat' => 11.6643,
-                'lng' => 78.1460,
-                'zoom' => 13,
-                'hubs' => [
-                    ['name' => 'Hasthampatti', 'zone' => 'North Central', 'lat' => 11.6780, 'lng' => 78.1520],
-                    ['name' => 'Fairlands', 'zone' => 'Commercial Hub', 'lat' => 11.6720, 'lng' => 78.1410],
-                    ['name' => 'Suramangalam', 'zone' => 'Junction Area', 'lat' => 11.6850, 'lng' => 78.1170],
-                ],
-            ],
-            'Trichy' => [
-                'name' => 'Trichy',
-                'lat' => 10.7905,
-                'lng' => 78.7047,
-                'zoom' => 13,
-                'hubs' => [
-                    ['name' => 'Thillai Nagar', 'zone' => 'Central Hub', 'lat' => 10.8250, 'lng' => 78.6850],
-                    ['name' => 'Cantonment', 'zone' => 'South Zone', 'lat' => 10.8030, 'lng' => 78.6920],
-                    ['name' => 'Srirangam', 'zone' => 'North Island', 'lat' => 10.8620, 'lng' => 78.6980],
-                ],
-            ],
-            'Tirunelveli' => [
-                'name' => 'Tirunelveli',
-                'lat' => 8.7139,
-                'lng' => 77.7567,
-                'zoom' => 13,
-                'hubs' => [
-                    ['name' => 'Palayamkottai', 'zone' => 'Oxford Hub', 'lat' => 8.7210, 'lng' => 77.7420],
-                    ['name' => 'Junction', 'zone' => 'Transit Hub', 'lat' => 8.7300, 'lng' => 77.7120],
-                    ['name' => 'Town', 'zone' => 'Heritage West', 'lat' => 8.7290, 'lng' => 77.6850],
-                ],
-            ],
+            'All'         => ['name' => 'All Tamil Nadu Districts', 'lat' => 11.1271, 'lng' => 78.6569, 'zoom' => 7],
+            'Coimbatore'  => ['name' => 'Coimbatore',  'lat' => 11.0168, 'lng' => 76.9558, 'zoom' => 13],
+            'Chennai'     => ['name' => 'Chennai',     'lat' => 13.0827, 'lng' => 80.2707, 'zoom' => 12],
+            'Madurai'     => ['name' => 'Madurai',     'lat' => 9.9252,  'lng' => 78.1198, 'zoom' => 13],
+            'Salem'       => ['name' => 'Salem',       'lat' => 11.6643, 'lng' => 78.1460, 'zoom' => 13],
+            'Trichy'      => ['name' => 'Trichy',      'lat' => 10.7905, 'lng' => 78.7047, 'zoom' => 13],
+            'Tiruppur'    => ['name' => 'Tiruppur',    'lat' => 11.1085, 'lng' => 77.3411, 'zoom' => 13],
+            'Erode'       => ['name' => 'Erode',       'lat' => 11.3410, 'lng' => 77.7172, 'zoom' => 13],
+            'Tirunelveli' => ['name' => 'Tirunelveli', 'lat' => 8.7139,  'lng' => 77.7567, 'zoom' => 13],
+            'Vellore'     => ['name' => 'Vellore',     'lat' => 12.9165, 'lng' => 79.1325, 'zoom' => 13],
+            'Thanjavur'   => ['name' => 'Thanjavur',   'lat' => 10.7870, 'lng' => 79.1378, 'zoom' => 13],
         ];
 
-        $coimbatoreAreas = $districts['Coimbatore']['hubs'];
+        // Append any distinct district/city stored in DB drivers if not already present
+        $dbDistricts = NammaDriverRegister::select('district', 'city')
+            ->get()
+            ->flatMap(fn ($d) => array_filter([$d->district, $d->city]))
+            ->map(fn ($v) => trim($v))
+            ->unique();
 
-        // Get live online drivers from database
-        $onlineDrivers = NammaDriverRegister::where('is_online', true)->get();
+        foreach ($dbDistricts as $distName) {
+            if ($distName !== '' && !isset($districts[$distName])) {
+                $districts[$distName] = ['name' => $distName, 'lat' => 11.0168, 'lng' => 76.9558, 'zoom' => 12];
+            }
+        }
 
-        return view('admin.areas', compact('districts', 'coimbatoreAreas', 'onlineDrivers', 'currentAdmin'));
+        // Only real online drivers with real GPS coordinates
+        $onlineDrivers = NammaDriverRegister::where('is_online', true)
+            ->whereNotNull('current_lat')
+            ->whereNotNull('current_lng')
+            ->get();
+
+        return view('admin.areas', compact('districts', 'onlineDrivers', 'currentAdmin'));
     }
 
     /**
-     * Promotions & Discounts Management
+     * Build unified real DB payment ledger rows (Ride Fares + Driver Onboarding Fees)
      */
-    public function promotions()
+    protected function buildPaymentRecords(Request $request)
+    {
+        $records = collect();
+
+        $rides = NammaRide::orderBy('created_at', 'desc')->get();
+        foreach ($rides as $ride) {
+            if ((float) $ride->fare_amount <= 0) {
+                continue;
+            }
+            $payStatus = strtolower($ride->payment_status ?? ($ride->status === 'completed' ? 'completed' : 'pending'));
+            $records->push([
+                'txn_id'         => $ride->booking_id,
+                'type'           => 'ride',
+                'type_label'     => 'Trip Fare',
+                'payer_name'     => $ride->user_name ?? 'Passenger',
+                'payer_phone'    => $ride->user_phone ?? '-',
+                'partner_name'   => $ride->driver_name ?? '-',
+                'vehicle'        => $ride->vehicle_category ?? '-',
+                'route_or_note'  => trim(($ride->pickup_address ?? '') . ' -> ' . ($ride->drop_address ?? ''), ' ->'),
+                'payment_method' => $ride->payment_method ?? 'Cash / UPI',
+                'amount'         => (float) $ride->fare_amount,
+                'status'         => $payStatus === 'paid' || $payStatus === 'completed' ? 'completed' : $payStatus,
+                'date'           => $ride->completed_at ?? $ride->created_at,
+            ]);
+        }
+
+        $drivers = NammaDriverRegister::orderBy('created_at', 'desc')->get();
+        foreach ($drivers as $drv) {
+            if ((float) ($drv->payment_amount ?? 0) <= 0) {
+                continue;
+            }
+            $payStatus = strtolower($drv->payment_status ?? 'completed');
+            $records->push([
+                'txn_id'         => $drv->payment_txn_id ?: ($drv->driver_id ?? "DRV-FEE-{$drv->id}"),
+                'type'           => 'onboarding',
+                'type_label'     => 'Driver KYC Fee',
+                'payer_name'     => $drv->name,
+                'payer_phone'    => $drv->phone ?? '-',
+                'partner_name'   => $drv->driver_id ?? '-',
+                'vehicle'        => $drv->vehicle_category ?? '-',
+                'route_or_note'  => 'Partner Verification Fee (' . ($drv->area ?? 'Zone') . ')',
+                'payment_method' => $drv->payment_method ?? 'Razorpay / UPI',
+                'amount'         => (float) $drv->payment_amount,
+                'status'         => $payStatus === 'paid' || $payStatus === 'completed' ? 'completed' : $payStatus,
+                'date'           => $drv->created_at,
+            ]);
+        }
+
+        $records = $records->sortByDesc('date')->values();
+
+        if ($request->filled('type') && $request->type !== 'all') {
+            $type = $request->type;
+            $records = $records->filter(fn ($r) => $r['type'] === $type)->values();
+        }
+
+        if ($request->filled('status') && $request->status !== 'all') {
+            $status = strtolower($request->status);
+            $records = $records->filter(fn ($r) => strtolower($r['status']) === $status)->values();
+        }
+
+        if ($request->filled('search')) {
+            $q = strtolower(trim($request->search));
+            $records = $records->filter(function ($r) use ($q) {
+                return str_contains(strtolower((string) $r['txn_id']), $q)
+                    || str_contains(strtolower((string) $r['payer_name']), $q)
+                    || str_contains(strtolower((string) $r['payer_phone']), $q)
+                    || str_contains(strtolower((string) $r['partner_name']), $q)
+                    || str_contains(strtolower((string) $r['payment_method']), $q)
+                    || str_contains(strtolower((string) $r['route_or_note']), $q)
+                    || str_contains(strtolower((string) $r['type_label']), $q);
+            })->values();
+        }
+
+        return $records;
+    }
+
+    /**
+     * Payments Ledger & Reports (Excel + PDF Export)
+     */
+    public function payments(Request $request)
     {
         $currentAdmin = $this->getAuthenticatedAdmin();
-        $promotions = NammaPromotion::orderBy('created_at', 'desc')->paginate(10);
+        $payments = $this->buildPaymentRecords($request);
+
+        $summary = [
+            'total_amount'      => $payments->where('status', 'completed')->sum('amount'),
+            'ride_amount'       => $payments->where('type', 'ride')->where('status', 'completed')->sum('amount'),
+            'onboarding_amount' => $payments->where('type', 'onboarding')->where('status', 'completed')->sum('amount'),
+            'total_count'       => $payments->count(),
+        ];
+
+        return view('admin.payments', compact('payments', 'summary', 'currentAdmin'));
+    }
+
+    /**
+     * Download Payments Ledger as Excel-ready CSV (.csv with UTF-8 BOM)
+     */
+    public function exportPaymentsExcel(Request $request)
+    {
+        $payments = $this->buildPaymentRecords($request);
+        $filename = 'namma_taxi_payments_' . date('Ymd_His') . '.csv';
+
+        $headers = [
+            'Content-Type'        => 'text/csv; charset=UTF-8',
+            'Content-Disposition' => "attachment; filename=\"{$filename}\"",
+        ];
+
+        $callback = function () use ($payments) {
+            $handle = fopen('php://output', 'w');
+            // UTF-8 BOM so Microsoft Excel opens Rupee symbol cleanly
+            fwrite($handle, "\xEF\xBB\xBF");
+            fputcsv($handle, [
+                'Transaction ID',
+                'Category',
+                'Payer Name',
+                'Phone',
+                'Partner / Driver ID',
+                'Vehicle',
+                'Details',
+                'Payment Method',
+                'Amount (INR)',
+                'Status',
+                'Date',
+            ]);
+
+            foreach ($payments as $row) {
+                fputcsv($handle, [
+                    $row['txn_id'],
+                    $row['type_label'],
+                    $row['payer_name'],
+                    $row['payer_phone'],
+                    $row['partner_name'],
+                    $row['vehicle'],
+                    $row['route_or_note'],
+                    $row['payment_method'],
+                    number_format($row['amount'], 2, '.', ''),
+                    ucfirst($row['status']),
+                    $row['date'] ? \Carbon\Carbon::parse($row['date'])->format('d M Y h:i A') : '-',
+                ]);
+            }
+
+            fclose($handle);
+        };
+
+        return response()->stream($callback, 200, $headers);
+    }
+
+    /**
+     * Promotions & Discounts Management (+ Search)
+     */
+    public function promotions(Request $request)
+    {
+        $currentAdmin = $this->getAuthenticatedAdmin();
+        $query = NammaPromotion::query();
+
+        if ($request->filled('search')) {
+            $s = '%' . strtolower(trim($request->search)) . '%';
+            $query->where(function ($q) use ($s) {
+                $q->whereRaw('LOWER(COALESCE(promo_code, \'\')) LIKE ?', [$s])
+                  ->orWhereRaw('LOWER(COALESCE(title, \'\')) LIKE ?', [$s])
+                  ->orWhereRaw('LOWER(COALESCE(description, \'\')) LIKE ?', [$s])
+                  ->orWhereRaw('LOWER(COALESCE(applicable_app, \'\')) LIKE ?', [$s]);
+            });
+        }
+
+        $promotions = $query->orderBy('created_at', 'desc')->paginate(10)->withQueryString();
 
         return view('admin.promotions', compact('promotions', 'currentAdmin'));
     }
@@ -735,7 +961,18 @@ class AdminController extends Controller
     }
 
     /**
-     * Push Notification Dispatch Simulation
+     * Notifications Broadcast Console Page
+     */
+    public function notifications()
+    {
+        $currentAdmin = $this->getAuthenticatedAdmin();
+        $userCount = NammaUserRegister::count();
+        $driverCount = NammaDriverRegister::count();
+        return view('admin.notifications', compact('currentAdmin', 'userCount', 'driverCount'));
+    }
+
+    /**
+     * Push Notification Broadcast
      */
     public function pushNotification(Request $request)
     {

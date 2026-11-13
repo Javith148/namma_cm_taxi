@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_strings.dart';
 import '../../providers/auth_provider.dart';
+import '../../providers/navigation_provider.dart';
 import '../auth/driver_login_screen.dart';
 import '../auth/pending_approval_screen.dart';
 import '../main_layout_screen.dart';
@@ -80,10 +81,19 @@ class _SplashScreenState extends State<SplashScreen>
 
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
 
-    // Direct routing: If logged in -> Home (MainLayoutScreen), else Login (DriverLoginScreen)
-    final Widget targetScreen = authProvider.isLoggedIn
-        ? const MainLayoutScreen()
-        : const DriverLoginScreen();
+    // Routing:
+    // - Not logged in -> Login Screen
+    // - Logged in & Approved -> Home (MainLayoutScreen)
+    // - Logged in & Pending/Rejected -> PendingApprovalScreen
+    final Widget targetScreen;
+    if (!authProvider.isLoggedIn) {
+      targetScreen = const DriverLoginScreen();
+    } else if (authProvider.isApproved) {
+      Provider.of<NavigationProvider>(context, listen: false).resetToHome();
+      targetScreen = const MainLayoutScreen();
+    } else {
+      targetScreen = const PendingApprovalScreen();
+    }
 
     Navigator.of(context).pushReplacement(
       PageRouteBuilder(

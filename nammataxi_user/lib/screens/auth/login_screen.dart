@@ -73,6 +73,9 @@ class _LoginScreenState extends State<LoginScreen> {
     // Both name and phone match in DB! Generate OTP and navigate to OtpScreen
     final random = Random();
     final generatedOtp = (1000 + random.nextInt(9000)).toString();
+    debugPrint('==========================================');
+    debugPrint('🚕 [NAMMA TAXI USER] LOGIN OTP for $phone : $generatedOtp');
+    debugPrint('==========================================');
     final token = result['token']?.toString();
     final userData = result['data'] is Map<String, dynamic>
         ? result['data'] as Map<String, dynamic>

@@ -38,57 +38,78 @@ class _DriverLoginScreenState extends State<DriverLoginScreen> {
 
     setState(() => _isLoading = true);
 
-    // Call backend API via Dio to verify if driver is registered in DB
-    final auth = Provider.of<AuthProvider>(context, listen: false);
-    final result = await auth.login(phone: phone);
+    try {
+      // Call backend API via Dio to verify if driver is registered in DB
+      final auth = Provider.of<AuthProvider>(context, listen: false);
+      final result = await auth.login(phone: phone);
 
-    if (!mounted) return;
-    setState(() => _isLoading = false);
+      if (!mounted) return;
+      setState(() => _isLoading = false);
 
-    // If driver is genuinely NOT registered in database (HTTP 404)
-    if (result['isNewDriver'] == true) {
-      final msg = result['message']?.toString() ?? 'This mobile number is not registered.';
-      _showNotRegisteredDialog(phone, msg);
-      return;
-    }
+      // If driver is genuinely NOT registered in database (HTTP 404)
+      if (result['isNewDriver'] == true) {
+        final msg = result['message']?.toString() ?? 'This mobile number is not registered.';
+        _showNotRegisteredDialog(phone, msg);
+        return;
+      }
 
-    // If generic network failure occurred
-    if (result['success'] != true) {
-      final msg = result['message']?.toString() ?? 'Connection error. Please try again.';
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(msg),
-          backgroundColor: AppColors.secondaryRed,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-      return;
-    }
+      // If generic network failure occurred
+      if (result['success'] != true) {
+        final msg = result['message']?.toString() ?? 'Connection error. Please try again.';
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(msg),
+            backgroundColor: AppColors.secondaryRed,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+        return;
+      }
 
-    final random = Random();
-    final generatedOtp = (1000 + random.nextInt(9000)).toString();
+      final random = Random();
+      final generatedOtp = (1000 + random.nextInt(9000)).toString();
 
-    // 🚀 Send Real Heads-Up Push Notification with OTP for Driver!
-    await NotificationService.instance.sendOtpPushNotification(
-      otp: generatedOtp,
-      phone: phone,
-      appName: 'Namma Driver',
-    );
+      // 🚀 Send Real Heads-Up Push Notification with OTP for Driver (never block UI)
+      try {
+        await NotificationService.instance
+            .sendOtpPushNotification(
+              otp: generatedOtp,
+              phone: phone,
+              appName: 'Namma Driver',
+            )
+            .timeout(const Duration(seconds: 2));
+      } catch (_) {}
 
-    if (!mounted) return;
+      if (!mounted) return;
 
-    Navigator.of(context).push(
-      PageRouteBuilder(
-        transitionDuration: const Duration(milliseconds: 300),
-        pageBuilder: (_, animation, secondaryAnimation) => FadeTransition(
-          opacity: animation,
-          child: DriverOtpScreen(
-            phone: phone,
-            generatedOtp: generatedOtp,
+      Navigator.of(context).push(
+        PageRouteBuilder(
+          transitionDuration: const Duration(milliseconds: 300),
+          pageBuilder: (_, animation, secondaryAnimation) => FadeTransition(
+            opacity: animation,
+            child: DriverOtpScreen(
+              phone: phone,
+              generatedOtp: generatedOtp,
+            ),
           ),
         ),
-      ),
-    );
+      );
+    } catch (e) {
+      if (mounted) {
+        setState(() => _isLoading = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Login error: $e'),
+            backgroundColor: AppColors.secondaryRed,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } finally {
+      if (mounted && _isLoading) {
+        setState(() => _isLoading = false);
+      }
+    }
   }
 
   void _showNotRegisteredDialog(String phone, String message) {

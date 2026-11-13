@@ -91,8 +91,23 @@ class ApiService {
     } on DioException catch (e) {
       debugPrint('ApiService.loginDriver Dio notice: ${e.message}');
 
-      // If connection was refused or timed out, attempt candidate hosts (e.g. 192.168.0.5 LAN / 10.0.2.2 emulator)
-      if (e.response == null) {
+      final initialRaw = e.response?.data;
+      final bool isLaravelJson404 = e.response?.statusCode == 404 &&
+          initialRaw is Map &&
+          initialRaw['isNewDriver'] == true;
+
+      if (isLaravelJson404) {
+        final Map<String, dynamic> errData = Map<String, dynamic>.from(initialRaw);
+        return {
+          'status': 'error',
+          'success': false,
+          'isNewDriver': true,
+          'message': errData['message'] ?? 'This mobile number is not registered. Please register first.',
+        };
+      }
+
+      // If connection failed OR ngrok returned non-JSON (expired tunnel), attempt candidate hosts
+      if (e.response == null || initialRaw is! Map) {
         for (final candidate in ApiConstants.candidateUrls) {
           if (candidate == dio.options.baseUrl) continue;
           try {
@@ -103,17 +118,16 @@ class ApiService {
               headers: {
                 'Content-Type': 'application/json',
                 'Accept': 'application/json',
+                'ngrok-skip-browser-warning': 'true',
               },
             ));
             final res = await fallbackDio.post(
               ApiConstants.driverLogin,
               data: {'phone': cleanPhone},
             );
-            if (res.statusCode == 200 && res.data != null) {
+            if (res.statusCode == 200 && res.data is Map) {
               dio.options.baseUrl = candidate;
-              final Map<String, dynamic> data = (res.data is Map)
-                  ? Map<String, dynamic>.from(res.data as Map)
-                  : <String, dynamic>{};
+              final Map<String, dynamic> data = Map<String, dynamic>.from(res.data as Map);
               final token = data['token']?.toString();
               if (token != null && token.isNotEmpty) {
                 await StorageService().saveToken(token);
@@ -128,18 +142,16 @@ class ApiService {
               };
             }
           } on DioException catch (retryErr) {
-            if (retryErr.response != null) {
+            final raw = retryErr.response?.data;
+            if (retryErr.response?.statusCode == 404 && raw is Map && raw['isNewDriver'] == true) {
               dio.options.baseUrl = candidate;
-              final raw = retryErr.response?.data;
-              final Map<String, dynamic> err = (raw is Map) ? Map<String, dynamic>.from(raw) : {};
-              if (retryErr.response?.statusCode == 404) {
-                return {
-                  'status': 'error',
-                  'success': false,
-                  'isNewDriver': true,
-                  'message': err['message'] ?? 'This mobile number is not registered. Please register first.',
-                };
-              }
+              final Map<String, dynamic> err = Map<String, dynamic>.from(raw);
+              return {
+                'status': 'error',
+                'success': false,
+                'isNewDriver': true,
+                'message': err['message'] ?? 'This mobile number is not registered. Please register first.',
+              };
             }
           } catch (_) {}
         }
@@ -151,10 +163,7 @@ class ApiService {
         };
       }
 
-      final rawData = e.response?.data;
-      final Map<String, dynamic> errData = (rawData is Map)
-          ? Map<String, dynamic>.from(rawData)
-          : <String, dynamic>{};
+      final Map<String, dynamic> errData = Map<String, dynamic>.from(initialRaw);
 
       return {
         'status': 'error',
@@ -244,7 +253,7 @@ class ApiService {
         'status': 'success',
         'success': isSuccess,
         'message': data['message'] ?? 'Driver registered successfully',
-        'approval_status': data['data']?['account_status'] ?? 'approved',
+        'approval_status': data['data']?['account_status'] ?? 'pending',
         'data': data['data'],
         'token': token,
       };
@@ -409,26 +418,52 @@ class ApiService {
 
   /// 5. Check Admin Approval Status from Server
   /// Endpoint: GET /api/driver/approval-status
-  Future<String> checkApprovalStatus(String driverId, {String? phone}) async {
-    try {
-      final queryParams = <String, dynamic>{'driver_id': driverId};
-      if (phone != null && phone.isNotEmpty) {
-        queryParams['phone'] = phone;
-      }
+  Future<Map<String, dynamic>?> checkApprovalStatus(String driverId, {String? phone}) async {
+    final queryParams = <String, dynamic>{'driver_id': driverId};
+    if (phone != null && phone.isNotEmpty) {
+      queryParams['phone'] = phone;
+    }
 
+    try {
       final response = await dio.get(
         ApiConstants.checkApprovalStatus,
         queryParameters: queryParams,
       );
 
       if (response.statusCode == 200 && response.data is Map) {
-        final data = Map<String, dynamic>.from(response.data as Map);
-        return data['account_status'] as String? ?? 'approved';
+        return Map<String, dynamic>.from(response.data as Map);
+      }
+    } on DioException catch (e) {
+      debugPrint('ApiService.checkApprovalStatus Dio note: ${e.message}');
+      if (e.response == null || e.response?.data is! Map) {
+        for (final candidate in ApiConstants.candidateUrls) {
+          if (candidate == dio.options.baseUrl) continue;
+          try {
+            final fallbackDio = Dio(BaseOptions(
+              baseUrl: candidate,
+              connectTimeout: const Duration(seconds: 3),
+              receiveTimeout: const Duration(seconds: 3),
+              headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'ngrok-skip-browser-warning': 'true',
+              },
+            ));
+            final res = await fallbackDio.get(
+              ApiConstants.checkApprovalStatus,
+              queryParameters: queryParams,
+            );
+            if (res.statusCode == 200 && res.data is Map) {
+              dio.options.baseUrl = candidate;
+              return Map<String, dynamic>.from(res.data as Map);
+            }
+          } catch (_) {}
+        }
       }
     } catch (e) {
       debugPrint('ApiService.checkApprovalStatus note: $e');
     }
-    return 'approved';
+    return null;
   }
 
   /// 6. Fetch Driver Profile Live from Server Database
@@ -579,6 +614,136 @@ class ApiService {
       return response.statusCode == 200;
     } catch (e) {
       debugPrint('ApiService.toggleDutyOnline note: $e');
+      return false;
+    }
+  }
+
+  /// 12. Poll Incoming Ride Requests within 5km radius matching vehicle type
+  /// Endpoint: GET /api/driver/rides/incoming
+  Future<Map<String, dynamic>?> pollIncomingRide({String? phone}) async {
+    try {
+      final activePhone = phone ?? await StorageService().getActivePhone();
+      final response = await dio.get(
+        ApiConstants.pollIncomingRides,
+        queryParameters: {
+          if (activePhone != null && activePhone.isNotEmpty) 'phone': activePhone,
+        },
+      );
+      if (response.statusCode == 200 && response.data is Map) {
+        return Map<String, dynamic>.from(response.data as Map);
+      }
+    } catch (e) {
+      debugPrint('ApiService.pollIncomingRide note: $e');
+    }
+    return null;
+  }
+
+  /// 13. Driver Accepts Incoming Ride (Swipe Left)
+  /// Endpoint: POST /api/driver/rides/accept
+  Future<Map<String, dynamic>> acceptRide(String bookingId, {String? phone}) async {
+    try {
+      final activePhone = phone ?? await StorageService().getActivePhone();
+      final response = await dio.post(
+        ApiConstants.acceptRide,
+        data: {
+          'booking_id': bookingId,
+          if (activePhone != null && activePhone.isNotEmpty) 'phone': activePhone,
+        },
+      );
+      if (response.statusCode == 200 && response.data is Map) {
+        return Map<String, dynamic>.from(response.data as Map);
+      }
+    } on DioException catch (e) {
+      final raw = e.response?.data;
+      if (raw is Map) {
+        return Map<String, dynamic>.from(raw);
+      }
+    } catch (e) {
+      debugPrint('ApiService.acceptRide note: $e');
+    }
+    return {'status': false, 'message': 'Unable to accept ride.'};
+  }
+
+  /// 14. Driver Declines Incoming Ride
+  /// Endpoint: POST /api/driver/rides/decline
+  Future<bool> declineRide(String bookingId, {String? phone}) async {
+    try {
+      final activePhone = phone ?? await StorageService().getActivePhone();
+      final response = await dio.post(
+        ApiConstants.declineRide,
+        data: {
+          'booking_id': bookingId,
+          if (activePhone != null && activePhone.isNotEmpty) 'phone': activePhone,
+        },
+      );
+      return response.statusCode == 200;
+    } catch (e) {
+      debugPrint('ApiService.declineRide note: $e');
+      return false;
+    }
+  }
+
+  /// 15. Driver Arrived at Pickup Location
+  /// Endpoint: POST /api/driver/rides/arrived
+  Future<bool> markArrived(String bookingId, {String? phone}) async {
+    try {
+      final activePhone = phone ?? await StorageService().getActivePhone();
+      final response = await dio.post(
+        ApiConstants.arrivedAtPickup,
+        data: {
+          'booking_id': bookingId,
+          if (activePhone != null && activePhone.isNotEmpty) 'phone': activePhone,
+        },
+      );
+      return response.statusCode == 200;
+    } catch (e) {
+      debugPrint('ApiService.markArrived note: $e');
+      return false;
+    }
+  }
+
+  /// 16. Verify 4-digit Passenger OTP & Start Trip to Drop Location
+  /// Endpoint: POST /api/driver/rides/verify-otp
+  Future<Map<String, dynamic>> verifyRideOtp(String bookingId, String otp, {String? phone}) async {
+    try {
+      final activePhone = phone ?? await StorageService().getActivePhone();
+      final response = await dio.post(
+        ApiConstants.verifyRideOtp,
+        data: {
+          'booking_id': bookingId,
+          'otp': otp.trim(),
+          if (activePhone != null && activePhone.isNotEmpty) 'phone': activePhone,
+        },
+      );
+      if (response.statusCode == 200 && response.data is Map) {
+        return Map<String, dynamic>.from(response.data as Map);
+      }
+    } on DioException catch (e) {
+      final raw = e.response?.data;
+      if (raw is Map) {
+        return Map<String, dynamic>.from(raw);
+      }
+    } catch (e) {
+      debugPrint('ApiService.verifyRideOtp note: $e');
+    }
+    return {'status': false, 'message': 'Invalid OTP or network error.'};
+  }
+
+  /// 17. Complete Ride at Drop Location
+  /// Endpoint: POST /api/driver/rides/complete
+  Future<bool> completeRide(String bookingId, {String? phone}) async {
+    try {
+      final activePhone = phone ?? await StorageService().getActivePhone();
+      final response = await dio.post(
+        ApiConstants.completeRide,
+        data: {
+          'booking_id': bookingId,
+          if (activePhone != null && activePhone.isNotEmpty) 'phone': activePhone,
+        },
+      );
+      return response.statusCode == 200;
+    } catch (e) {
+      debugPrint('ApiService.completeRide note: $e');
       return false;
     }
   }

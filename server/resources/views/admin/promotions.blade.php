@@ -48,13 +48,34 @@
             </div>
         </div>
         <div class="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 shadow-xs flex items-center gap-4">
-            <div class="w-12 h-12 rounded-xl bg-purple-50 dark:bg-purple-950/50 text-purple-600 dark:text-purple-400 flex items-center justify-center text-xl shrink-0">
+            <div class="w-12 h-12 rounded-xl bg-red-50 dark:bg-red-950/50 text-red-600 dark:text-red-400 flex items-center justify-center text-xl shrink-0">
                 <i class="fa-solid fa-bolt"></i>
             </div>
             <div>
                 <p class="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Active Live</p>
                 <h3 class="text-2xl font-black text-slate-900 dark:text-white mt-0.5">{{ $promotions->where('is_active', true)->count() }}</h3>
             </div>
+        </div>
+    </div>
+
+    <!-- Search Bar -->
+    <div class="bg-white dark:bg-zinc-900 p-4 rounded-[24px] border border-amber-100/80 dark:border-zinc-800 flex flex-col sm:flex-row gap-2.5 items-center justify-between">
+        <form action="{{ url('/admin/promotions') }}" method="GET" class="flex items-center gap-2 w-full sm:w-auto flex-1">
+            <div class="relative flex-1 min-w-[240px]">
+                <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+                <input type="text" name="search" value="{{ request('search') }}" placeholder="Search promo code, title, description..." class="w-full pl-9 pr-3.5 py-2.5 text-xs font-medium">
+            </div>
+            <button type="submit" class="btn-namma-gradient px-4 py-2.5 rounded-xl font-bold text-xs transition-all">
+                Search
+            </button>
+            @if(request()->filled('search'))
+                <a href="{{ url('/admin/promotions') }}" class="px-3 py-2 rounded-xl text-slate-500 hover:text-red-600 text-xs font-semibold">
+                    Reset
+                </a>
+            @endif
+        </form>
+        <div class="text-xs text-slate-400 font-medium">
+            Showing <strong class="text-slate-800 dark:text-white">{{ $promotions->count() }}</strong> of <strong class="text-slate-800 dark:text-white">{{ $promotions->total() }}</strong>
         </div>
     </div>
 
@@ -117,7 +138,7 @@
                                     <i class="fa-solid fa-id-card text-[10px]"></i> Namma Driver
                                 </span>
                             @else
-                                <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800">
+                                <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-800">
                                     <i class="fa-solid fa-arrows-split-up-and-left text-[10px]"></i> Both Apps
                                 </span>
                             @endif

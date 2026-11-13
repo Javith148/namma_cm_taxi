@@ -330,4 +330,53 @@ class ApiService {
       return {'success': false, 'error': e.toString(), 'message': e.toString()};
     }
   }
+
+  /// 7. Book Ride & Dispatch to Nearest Online Matching Driver within 5km
+  /// Endpoint: POST /api/rides/book
+  static Future<Map<String, dynamic>> bookRide(Map<String, dynamic> payload) async {
+    try {
+      final response = await dio.post(
+        ApiConstants.bookRide,
+        data: payload,
+      );
+      if ((response.statusCode == 200 || response.statusCode == 201) &&
+          response.data is Map) {
+        return Map<String, dynamic>.from(response.data as Map);
+      }
+    } on DioException catch (e) {
+      debugPrint('ApiService.bookRide Dio error: ${e.message}');
+      if (e.response?.data is Map) {
+        return Map<String, dynamic>.from(e.response!.data as Map);
+      }
+    } catch (e) {
+      debugPrint('ApiService.bookRide error: $e');
+    }
+    return {'status': false, 'message': 'Unable to submit ride request.'};
+  }
+
+  /// 8. Poll Live Ride Status & Real-Time Driver Location
+  /// Endpoint: GET /api/rides/{bookingId}/status
+  static Future<Map<String, dynamic>?> getRideStatus(String bookingId) async {
+    try {
+      final response = await dio.get('${ApiConstants.rideStatusBase}/$bookingId/status');
+      if (response.statusCode == 200 && response.data is Map) {
+        return Map<String, dynamic>.from(response.data as Map);
+      }
+    } catch (e) {
+      debugPrint('ApiService.getRideStatus note: $e');
+    }
+    return null;
+  }
+
+  /// 9. Cancel Active Ride
+  /// Endpoint: POST /api/rides/{bookingId}/cancel
+  static Future<bool> cancelRideRequest(String bookingId) async {
+    try {
+      final response = await dio.post('${ApiConstants.rideStatusBase}/$bookingId/cancel');
+      return response.statusCode == 200;
+    } catch (e) {
+      debugPrint('ApiService.cancelRideRequest note: $e');
+      return false;
+    }
+  }
 }

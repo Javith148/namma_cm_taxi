@@ -7,6 +7,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
 import '../../providers/auth_provider.dart';
+import '../../providers/navigation_provider.dart';
 import '../main_layout_screen.dart';
 import 'driver_registration_screen.dart';
 import 'pending_approval_screen.dart';
@@ -103,8 +104,12 @@ class _DriverOtpScreenState extends State<DriverOtpScreen> {
     setState(() => _isLoading = false);
 
     if (success && mounted) {
+      Provider.of<NavigationProvider>(context, listen: false).resetToHome();
+      final Widget target = authProvider.isApproved
+          ? const MainLayoutScreen()
+          : const PendingApprovalScreen();
       Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute(builder: (_) => const MainLayoutScreen()),
+        MaterialPageRoute(builder: (_) => target),
         (route) => false,
       );
     } else if (!success && mounted) {

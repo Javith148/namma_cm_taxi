@@ -18,17 +18,17 @@
     </div>
 
     <!-- Search Bar -->
-    <div class="bg-white dark:bg-slate-900 p-3.5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-dropx flex flex-col sm:flex-row gap-2.5 items-center justify-between">
+    <div class="bg-white dark:bg-zinc-900 p-4 rounded-[24px] border border-amber-100/80 dark:border-zinc-800 shadow-[0_18px_45px_-15px_rgba(15,23,42,0.08)] flex flex-col sm:flex-row gap-2.5 items-center justify-between">
         <form action="{{ url('/admin/users') }}" method="GET" class="flex items-center gap-2 w-full sm:w-auto flex-1">
             <div class="relative flex-1 min-w-[240px]">
-                <i class="fa-solid fa-magnifying-glass absolute left-3 top-2.5 text-slate-400 text-xs"></i>
-                <input type="text" name="search" value="{{ request('search') }}" placeholder="Search user by name, email..." class="w-full pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-white text-xs focus:outline-none focus:ring-1 focus:ring-amber-500">
+                <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+                <input type="text" name="search" value="{{ request('search') }}" placeholder="Search user by name, email, phone, gender..." class="w-full pl-9 pr-3.5 py-2.5 text-xs font-medium">
             </div>
-            <button type="submit" class="px-3.5 py-1.5 rounded-lg bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 text-white font-semibold text-xs shadow-dropx transition-colors">
+            <button type="submit" class="btn-namma-gradient px-4 py-2.5 rounded-xl font-bold text-xs transition-all">
                 Search
             </button>
-            @if(request()->has('search'))
-                <a href="{{ url('/admin/users') }}" class="px-2.5 py-1.5 rounded-lg text-slate-500 hover:text-slate-700 text-xs font-medium">
+            @if(request()->filled('search'))
+                <a href="{{ url('/admin/users') }}" class="px-3 py-2 rounded-xl text-slate-500 hover:text-red-600 text-xs font-semibold">
                     Reset
                 </a>
             @endif

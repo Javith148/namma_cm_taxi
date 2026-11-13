@@ -50,19 +50,26 @@ class AuthProvider with ChangeNotifier {
         _isLoggedIn = true;
       }
 
+      final String? phoneToFetch =
+          (activePhone != null && activePhone.isNotEmpty) ? activePhone : storedDriver?.phone;
+
       // 2. Fetch fresh driver profile live from MySQL DB if phone is available
-      if (activePhone != null && activePhone.isNotEmpty) {
+      if (phoneToFetch != null && phoneToFetch.isNotEmpty) {
         try {
           final profileRes = await _apiService
-              .getDriverProfile(phone: activePhone)
-              .timeout(const Duration(seconds: 4));
-          if (profileRes['success'] == true && profileRes['data'] != null) {
-            _currentDriver = DriverModel.fromJson(profileRes['data'] as Map<String, dynamic>);
+              .getDriverProfile(phone: phoneToFetch)
+              .timeout(const Duration(seconds: 5));
+          if (profileRes['success'] == true && profileRes['data'] is Map) {
+            _currentDriver = DriverModel.fromJson(
+              Map<String, dynamic>.from(profileRes['data'] as Map),
+            );
             _isLoggedIn = true;
             await _storageService.saveDriver(_currentDriver!);
-            debugPrint('✅ [DriverAuth] Loaded live from DB: ${_currentDriver?.name} (${_currentDriver?.phone})');
+            debugPrint('✅ [DriverAuth] Loaded live from DB: ${_currentDriver?.name} (${_currentDriver?.phone}) [${_currentDriver?.accountStatus.name}]');
           }
-        } catch (_) {}
+        } catch (e) {
+          debugPrint('checkAuthStatus live refresh notice: $e');
+        }
       }
 
       if (_currentDriver == null && !isLogged) {
@@ -82,11 +89,24 @@ class AuthProvider with ChangeNotifier {
 
     try {
       final result = await _apiService.loginDriver(phone);
-      if (result['data'] != null && result['data'] is Map) {
-        _currentDriver = DriverModel.fromJson(result['data'] as Map<String, dynamic>);
-        await _storageService.saveDriver(_currentDriver!);
+      if (result['success'] == true && result['data'] is Map) {
+        try {
+          _currentDriver = DriverModel.fromJson(
+            Map<String, dynamic>.from(result['data'] as Map),
+          );
+          await _storageService.saveDriver(_currentDriver!);
+        } catch (parseErr) {
+          debugPrint('DriverModel parse notice in login: $parseErr');
+        }
       }
       return result;
+    } catch (e) {
+      debugPrint('AuthProvider.login error: $e');
+      return {
+        'status': 'error',
+        'success': false,
+        'message': 'Connection error. Please try again.',
+      };
     } finally {
       _isLoading = false;
       notifyListeners();
@@ -100,31 +120,41 @@ class AuthProvider with ChangeNotifier {
     try {
       final result = await _apiService.verifyOtp(phone, otp);
 
-      if (result['data'] != null && result['data'] is Map) {
-        _currentDriver = DriverModel.fromJson(result['data'] as Map<String, dynamic>);
+      if (result['success'] == true && result['data'] is Map) {
+        _currentDriver = DriverModel.fromJson(
+          Map<String, dynamic>.from(result['data'] as Map),
+        );
         _isLoggedIn = true;
         await _storageService.saveDriver(_currentDriver!);
-        return true;
-      }
-
-      // Check if we have an in-memory driver with this phone
-      final existingDriver = await _storageService.getDriver();
-      if (existingDriver != null && existingDriver.phone.contains(phone.replaceAll(RegExp(r'\D'), ''))) {
-        _currentDriver = existingDriver;
-        _isLoggedIn = true;
         return true;
       }
 
       // Check live from server by phone
       final profileRes = await _apiService.getDriverProfile(phone: phone);
-      if (profileRes['success'] == true && profileRes['data'] != null) {
-        _currentDriver = DriverModel.fromJson(profileRes['data'] as Map<String, dynamic>);
+      if (profileRes['success'] == true && profileRes['data'] is Map) {
+        _currentDriver = DriverModel.fromJson(
+          Map<String, dynamic>.from(profileRes['data'] as Map),
+        );
         _isLoggedIn = true;
         await _storageService.saveDriver(_currentDriver!);
         return true;
       }
 
-      // If no profile found in DB, return false so UI directs to Register
+      // Check if we have an already-loaded in-memory driver matching this phone
+      final cleanDigits = phone.replaceAll(RegExp(r'\D'), '');
+      final existingDriver = await _storageService.getDriver();
+      if (existingDriver != null &&
+          cleanDigits.isNotEmpty &&
+          existingDriver.phone.contains(cleanDigits)) {
+        _currentDriver = existingDriver;
+        _isLoggedIn = true;
+        return true;
+      }
+
+      // If no profile found in DB, return false
+      return false;
+    } catch (e) {
+      debugPrint('AuthProvider.verifyOtp error: $e');
       return false;
     } finally {
       _isLoading = false;
@@ -291,12 +321,34 @@ class AuthProvider with ChangeNotifier {
 
   /// Check approval status from Admin Panel / Backend
   Future<void> refreshApprovalStatus() async {
-    if (_currentDriver == null) return;
+    final phone = _currentDriver?.phone ?? await _storageService.getActivePhone();
+    final driverId = _currentDriver?.id ?? '';
+    if ((phone == null || phone.isEmpty) && driverId.isEmpty) return;
 
     try {
-      final serverStatus = await _apiService.checkApprovalStatus(_currentDriver!.id, phone: _currentDriver!.phone);
-      if (serverStatus == 'approved' && !_currentDriver!.isApproved) {
+      final res = await _apiService.checkApprovalStatus(driverId, phone: phone);
+      if (res == null) return;
+
+      if (res['data'] is Map) {
+        _currentDriver = DriverModel.fromJson(
+          Map<String, dynamic>.from(res['data'] as Map),
+        );
+        _isLoggedIn = true;
+        await _storageService.saveDriver(_currentDriver!);
+        notifyListeners();
+        return;
+      }
+
+      final serverStatus = res['account_status']?.toString();
+      if (serverStatus == 'approved' && _currentDriver != null && !_currentDriver!.isApproved) {
         _currentDriver = _currentDriver!.copyWith(accountStatus: AccountStatus.approved);
+        await _storageService.saveDriver(_currentDriver!);
+        notifyListeners();
+      } else if (serverStatus == 'rejected' && _currentDriver != null && !_currentDriver!.isRejected) {
+        _currentDriver = _currentDriver!.copyWith(
+          accountStatus: AccountStatus.rejected,
+          rejectionReason: res['rejection_reason']?.toString() ?? '',
+        );
         await _storageService.saveDriver(_currentDriver!);
         notifyListeners();
       }

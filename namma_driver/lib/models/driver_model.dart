@@ -154,24 +154,24 @@ class DriverModel {
 
     return DriverModel(
       id: (json['driver_id'] ?? json['id'])?.toString() ?? 'DRV-TN-1',
-      name: json['name'] as String? ?? '',
-      phone: json['phone'] as String? ?? '',
-      email: json['email'] as String? ?? '',
-      city: json['city'] as String? ?? 'Coimbatore',
-      district: json['district'] as String? ?? json['city'] as String? ?? 'Coimbatore',
-      area: json['area'] as String? ?? 'Gandhipuram',
-      vehicleCategory: json['vehicle_category'] as String? ?? 'Daily Ride (Mini Cab)',
-      vehicleModel: json['vehicle_model'] as String? ?? '',
-      vehicleNumber: json['vehicle_number'] as String? ?? '',
-      licenseNumber: json['license_number'] as String? ?? '',
+      name: json['name']?.toString() ?? '',
+      phone: json['phone']?.toString() ?? '',
+      email: json['email']?.toString() ?? '',
+      city: json['city']?.toString() ?? 'Coimbatore',
+      district: json['district']?.toString() ?? json['city']?.toString() ?? 'Coimbatore',
+      area: json['area']?.toString() ?? 'Gandhipuram',
+      vehicleCategory: json['vehicle_category']?.toString() ?? 'Daily Ride (Mini Cab)',
+      vehicleModel: json['vehicle_model']?.toString() ?? '',
+      vehicleNumber: json['vehicle_number']?.toString() ?? '',
+      licenseNumber: json['license_number']?.toString() ?? '',
       accountStatus: status,
-      rejectionReason: json['rejection_reason'] as String? ?? '',
-      profilePhotoPath: json['profile_photo_path'] as String?,
-      licenseFrontPath: json['license_front_path'] as String?,
-      licenseBackPath: json['license_back_path'] as String?,
-      rcBookPath: json['rc_book_path'] as String?,
-      bankAccount: json['bank_account'] != null
-          ? BankAccountModel.fromJson(json['bank_account'] as Map<String, dynamic>)
+      rejectionReason: json['rejection_reason']?.toString() ?? '',
+      profilePhotoPath: json['profile_photo_path']?.toString(),
+      licenseFrontPath: json['license_front_path']?.toString(),
+      licenseBackPath: json['license_back_path']?.toString(),
+      rcBookPath: json['rc_book_path']?.toString(),
+      bankAccount: json['bank_account'] is Map
+          ? BankAccountModel.fromJson(Map<String, dynamic>.from(json['bank_account'] as Map))
           : ((json['account_number'] != null && json['account_number'].toString().isNotEmpty)
               ? BankAccountModel(
                   accountHolderName: json['account_holder_name']?.toString() ?? json['name']?.toString() ?? '',
@@ -181,10 +181,10 @@ class DriverModel {
                   branchName: json['branch_name']?.toString() ?? '',
                 )
               : null),
-      rating: (json['rating'] as num?)?.toDouble() ?? 5.0,
-      totalTrips: (json['total_trips'] as num?)?.toInt() ?? 0,
-      walletBalance: (json['wallet_balance'] as num?)?.toDouble() ?? 0.0,
-      joiningDate: json['joining_date'] as String? ?? 'Today',
+      rating: double.tryParse(json['rating']?.toString() ?? '') ?? 5.0,
+      totalTrips: int.tryParse(json['total_trips']?.toString() ?? '') ?? 0,
+      walletBalance: double.tryParse(json['wallet_balance']?.toString() ?? '') ?? 0.0,
+      joiningDate: json['joining_date']?.toString() ?? 'Today',
     );
   }
 }

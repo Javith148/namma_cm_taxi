@@ -6,6 +6,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../core/constants/app_config.dart';
+import '../core/services/api_service.dart';
 import '../core/services/location_service.dart';
 import '../models/location_item.dart';
 import '../models/vehicle_model.dart';
@@ -46,6 +47,15 @@ class RideProvider with ChangeNotifier {
   bool _isLocationPermissionGranted = false;
   bool _isDetectingLocation = false;
   String _driverPhone = '+919840123456';
+
+  // Live backend ride dispatch state
+  String? _activeBookingId;
+  String _liveServerStatus = 'idle'; // searching, accepted, arrived, started, completed, cancelled
+  bool _hasRealDriver = false;
+  bool _driverFoundNearby = false;
+  double? _liveDriverLat;
+  double? _liveDriverLng;
+  double _liveDriverHeading = 0.0;
 
   RideProvider() {
     _selectedVehicle = _vehicles.first;
@@ -196,6 +206,7 @@ class RideProvider with ChangeNotifier {
   }
 
   String get driverName {
+    if (_hasRealDriver) return _driverName;
     if (selectedVehicle.id == 'auto') return 'Suresh Kumar';
     if (selectedVehicle.id == 'bike') return 'Karthik Raja';
     if (selectedVehicle.id == 'suv_xl') return 'Anand Babu';
@@ -205,6 +216,7 @@ class RideProvider with ChangeNotifier {
   String get driverRating => _driverRating;
 
   String get vehicleNumber {
+    if (_hasRealDriver) return _vehicleNumber;
     if (selectedVehicle.id == 'auto') return 'TN 09 BK 4521';
     if (selectedVehicle.id == 'bike') return 'TN 07 AQ 8832';
     if (selectedVehicle.id == 'suv_xl') return 'TN 14 EF 9021';
@@ -212,6 +224,7 @@ class RideProvider with ChangeNotifier {
   }
 
   String get carModel {
+    if (_hasRealDriver) return _carModel;
     if (selectedVehicle.id == 'auto') return 'Bajaj RE Auto - Chennai Yellow';
     if (selectedVehicle.id == 'bike') return 'Honda Activa 6G - Red';
     if (selectedVehicle.id == 'suv_xl') return 'Toyota Innova Crysta - Silver';
@@ -221,6 +234,13 @@ class RideProvider with ChangeNotifier {
 
   String get rideOtp => _rideOtp;
   int get driverEta => _driverEta;
+  String? get activeBookingId => _activeBookingId;
+  String get liveServerStatus => _liveServerStatus;
+  bool get hasRealDriver => _hasRealDriver;
+  bool get driverFoundNearby => _driverFoundNearby;
+  double? get liveDriverLat => _liveDriverLat;
+  double? get liveDriverLng => _liveDriverLng;
+  double get liveDriverHeading => _liveDriverHeading;
 
   void setCategory(String category) {
     _selectedCategory = category;
@@ -348,34 +368,111 @@ class RideProvider with ChangeNotifier {
     notifyListeners();
   }
 
-  void startBooking() {
+  /// Submit real Ride Booking Request to Laravel Server (5km + vehicle matching)
+  Future<Map<String, dynamic>> startBooking({
+    String? userName,
+    String? userPhone,
+  }) async {
     _bookingState = BookingState.searching;
+    _liveServerStatus = 'searching';
+    _hasRealDriver = false;
+    _driverFoundNearby = false;
+    _activeBookingId = null;
+    _liveDriverLat = null;
+    _liveDriverLng = null;
     notifyListeners();
 
-    // Simulate driver matching after 3 seconds
-    Timer(const Duration(seconds: 3), () {
-      if (_bookingState == BookingState.searching) {
-        _bookingState = BookingState.confirmed;
-        notifyListeners();
-      }
+    final pLat = _pickupLat ?? _currentLat ?? AppConfig.defaultLatitude;
+    final pLng = _pickupLng ?? _currentLng ?? AppConfig.defaultLongitude;
+    final dLat = _dropLat ?? (pLat + 0.02);
+    final dLng = _dropLng ?? (pLng + 0.02);
+
+    final res = await ApiService.bookRide({
+      'pickup_address': _pickupLocation.isNotEmpty ? _pickupLocation : 'Current Location',
+      'drop_address': _dropLocation.isNotEmpty ? _dropLocation : 'Destination',
+      'pickup_lat': pLat,
+      'pickup_lng': pLng,
+      'drop_lat': dLat,
+      'drop_lng': dLng,
+      'vehicle_category': selectedVehicle.name,
+      'vehicle_id': selectedVehicle.id,
+      'fare_amount': selectedVehicleFare,
+      'distance_km': tripDistanceKm,
+      'payment_method': _paymentMethod,
+      if (userName != null && userName.isNotEmpty) 'user_name': userName,
+      if (userPhone != null && userPhone.isNotEmpty) 'user_phone': userPhone,
     });
+
+    if (res['status'] == true && res['data'] is Map) {
+      final rideData = Map<String, dynamic>.from(res['data'] as Map);
+      _activeBookingId = rideData['booking_id']?.toString();
+      if (rideData['otp'] != null) {
+        _rideOtp = rideData['otp'].toString();
+      }
+      _driverFoundNearby = res['driver_found_nearby'] == true;
+      notifyListeners();
+    }
+    return res;
+  }
+
+  /// Apply polled live status & driver coordinates from GET /api/rides/{id}/status
+  void applyLiveRideStatus(Map<String, dynamic> data) {
+    _liveServerStatus = (data['status'] ?? 'searching').toString();
+    if (data['otp'] != null && data['otp'].toString().isNotEmpty) {
+      _rideOtp = data['otp'].toString();
+    }
+
+    if (data['driver'] is Map) {
+      final drv = Map<String, dynamic>.from(data['driver'] as Map);
+      _hasRealDriver = true;
+      _driverName = (drv['name'] ?? _driverName).toString();
+      _driverPhone = (drv['phone'] ?? _driverPhone).toString();
+      _vehicleNumber = (drv['vehicle_number'] ?? _vehicleNumber).toString();
+      _carModel = (drv['vehicle_model'] ?? drv['vehicle_category'] ?? _carModel).toString();
+      final r = double.tryParse(drv['rating']?.toString() ?? '');
+      if (r != null) _driverRating = '${r.toStringAsFixed(1)} ★';
+      _liveDriverLat = double.tryParse(drv['current_lat']?.toString() ?? '');
+      _liveDriverLng = double.tryParse(drv['current_lng']?.toString() ?? '');
+      _liveDriverHeading = double.tryParse(drv['heading']?.toString() ?? '') ?? 0.0;
+    }
+
+    if (_liveServerStatus == 'accepted' ||
+        _liveServerStatus == 'arrived' ||
+        _liveServerStatus == 'started') {
+      _bookingState = BookingState.confirmed;
+    } else if (_liveServerStatus == 'completed') {
+      _bookingState = BookingState.completed;
+    } else if (_liveServerStatus == 'cancelled') {
+      _bookingState = BookingState.idle;
+    }
+    notifyListeners();
   }
 
   void cancelRide() {
+    if (_activeBookingId != null) {
+      ApiService.cancelRideRequest(_activeBookingId!);
+    }
     _bookingState = BookingState.idle;
+    _liveServerStatus = 'cancelled';
+    _hasRealDriver = false;
+    _activeBookingId = null;
     notifyListeners();
   }
 
   void completeRide() {
     _bookingState = BookingState.completed;
+    _liveServerStatus = 'completed';
     notifyListeners();
     Timer(const Duration(seconds: 2), () {
       _bookingState = BookingState.idle;
+      _hasRealDriver = false;
+      _activeBookingId = null;
       notifyListeners();
     });
   }
 
   String get driverPhone {
+    if (_hasRealDriver) return _driverPhone;
     if (selectedVehicle.id == 'auto') return '+919840123456';
     if (selectedVehicle.id == 'bike') return '+919840123457';
     if (selectedVehicle.id == 'suv_xl') return '+919840123458';
