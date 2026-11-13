@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "301582221910",
+    "project_id": "nama-taxi",
+    "storage_bucket": "nama-taxi.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:301582221910:android:54aa89208c877d100031f7",
+        "android_client_info": {
+          "package_name": "com.example.nammataxi_user"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBm6aGXKRmgEBnTQhFu0gk53OeGI-uuTQo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

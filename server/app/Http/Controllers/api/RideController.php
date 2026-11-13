@@ -289,10 +289,18 @@ class RideController extends Controller
                 ->orWhere('id', $ride->driver_id)
                 ->first();
             if ($driver) {
+                $photoUrl = null;
+                if (!empty($driver->profile_photo_path)) {
+                    $raw = $driver->profile_photo_path;
+                    $photoUrl = str_starts_with($raw, 'http') ? $raw : url(ltrim($raw, '/'));
+                }
+
                 $driverInfo = [
                     'driver_id'        => $driver->driver_id ?? "DRV-TN-{$driver->id}",
                     'name'             => $driver->name,
                     'phone'            => $driver->phone,
+                    'photo'            => $photoUrl,
+                    'profile_photo'    => $photoUrl,
                     'vehicle_category' => $driver->vehicle_category,
                     'vehicle_type'     => $driver->vehicle_type_slug,
                     'vehicle_model'    => $driver->vehicle_model,

@@ -968,20 +968,55 @@ class AdminController extends Controller
         $currentAdmin = $this->getAuthenticatedAdmin();
         $userCount = NammaUserRegister::count();
         $driverCount = NammaDriverRegister::count();
-        return view('admin.notifications', compact('currentAdmin', 'userCount', 'driverCount'));
+        $recentBroadcasts = \App\Models\NammaBroadcastNotification::latest()->limit(5)->get();
+        $tokensCount = \App\Models\NammaDeviceToken::count();
+
+        return view('admin.notifications', compact('currentAdmin', 'userCount', 'driverCount', 'recentBroadcasts', 'tokensCount'));
     }
 
     /**
-     * Push Notification Broadcast
+     * Push Notification Broadcast to all installed devices with internet on
      */
     public function pushNotification(Request $request)
     {
         $request->validate([
-            'title' => 'required|string',
-            'message' => 'required|string',
+            'title'      => 'required|string|max:120',
+            'message'    => 'required|string|max:500',
             'target_app' => 'required|string',
         ]);
 
-        return redirect()->back()->with('success', "Push Notification '{$request->title}' broadcasted to {$request->target_app} devices successfully!");
+        $rawTarget = (string) $request->input('target_app');
+        $lower = strtolower($rawTarget);
+        if (str_contains($lower, 'both') || $lower === 'all') {
+            $targetSlug = 'both';
+        } elseif (str_contains($lower, 'driver')) {
+            $targetSlug = 'driver';
+        } elseif (str_contains($lower, 'user') || str_contains($lower, 'taxi')) {
+            $targetSlug = 'user';
+        } else {
+            $targetSlug = 'both';
+        }
+
+        // 1. Dispatch FCM Push to topics & registered devices
+        $result = \App\Services\FcmPushService::broadcast($targetSlug, $request->title, $request->message);
+
+        // 2. Persist in database for instant real-time sync
+        \App\Models\NammaBroadcastNotification::create([
+            'target_app'       => $targetSlug,
+            'title'            => trim($request->title),
+            'message'          => trim($request->message),
+            'recipients_count' => $result['tokens_count'] ?? 0,
+        ]);
+
+        $targetLabel = match($targetSlug) {
+            'user'   => 'Namma Taxi User App devices',
+            'driver' => 'Namma Driver Partner devices',
+            default  => 'All installed devices (Users + Drivers)',
+        };
+
+        return redirect()->back()->with(
+            'success',
+            "Push Notification '{$request->title}' broadcasted to {$targetLabel} successfully!"
+        );
     }
 }

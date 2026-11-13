@@ -25,9 +25,9 @@
                     <div>
                         <label class="block font-bold text-slate-700 dark:text-zinc-300 mb-1.5">Target Application</label>
                         <select name="target_app" id="notifTargetSelect" onchange="updateNotifPreview()" class="w-full p-3.5 text-xs font-semibold">
-                            <option value="Both Namma Taxi & Driver Apps">Both Apps ({{ $userCount }} Users + {{ $driverCount }} Drivers)</option>
-                            <option value="Namma Taxi (User App)">Namma Taxi User App ({{ $userCount }} Users)</option>
-                            <option value="Namma Driver (Driver App)">Namma Driver Partner App ({{ $driverCount }} Drivers)</option>
+                            <option value="both">Both Apps ({{ $userCount }} Users + {{ $driverCount }} Drivers)</option>
+                            <option value="user">Namma Taxi User App ({{ $userCount }} Users)</option>
+                            <option value="driver">Namma Driver Partner App ({{ $driverCount }} Drivers)</option>
                         </select>
                     </div>
 
@@ -88,6 +88,32 @@
 
         </div>
     </div>
+
+    @if(isset($recentBroadcasts) && $recentBroadcasts->count() > 0)
+    <div class="bg-white dark:bg-zinc-900 rounded-[28px] border border-amber-100/80 dark:border-zinc-800 p-6 sm:p-8 shadow-[0_20px_50px_-15px_rgba(15,23,42,0.08)] space-y-4">
+        <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2.5">
+                <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                <h3 class="text-sm font-extrabold text-slate-900 dark:text-white uppercase tracking-wider">Recently Sent Broadcasts</h3>
+            </div>
+            <span class="text-xs text-slate-400 font-semibold">{{ $recentBroadcasts->count() }} Broadcasts Logged</span>
+        </div>
+        <div class="divide-y divide-amber-100/60 dark:divide-zinc-800">
+            @foreach($recentBroadcasts as $b)
+            <div class="py-3.5 flex items-start justify-between gap-4">
+                <div class="space-y-1">
+                    <div class="flex items-center gap-2">
+                        <span class="font-extrabold text-xs text-slate-900 dark:text-white">{{ $b->title }}</span>
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/10 text-amber-600 uppercase">{{ $b->target_app }}</span>
+                    </div>
+                    <p class="text-xs text-slate-500 dark:text-zinc-400 leading-relaxed">{{ $b->message }}</p>
+                </div>
+                <span class="text-[10px] text-slate-400 font-semibold whitespace-nowrap">{{ $b->created_at->diffForHumans() }}</span>
+            </div>
+            @endforeach
+        </div>
+    </div>
+    @endif
 
 </div>
 @endsection

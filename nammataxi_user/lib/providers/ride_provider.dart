@@ -40,6 +40,7 @@ class RideProvider with ChangeNotifier {
   // Driver details
   String _driverName = 'Suresh Kumar';
   String _driverRating = '4.9 ★';
+  String? _driverPhoto;
   String _vehicleNumber = 'TN 09 BK 4521';
   String _carModel = 'White Maruti Suzuki Dzire';
   String _rideOtp = '7392';
@@ -214,6 +215,7 @@ class RideProvider with ChangeNotifier {
   }
 
   String get driverRating => _driverRating;
+  String? get driverPhoto => _driverPhoto;
 
   String get vehicleNumber {
     if (_hasRealDriver) return _vehicleNumber;
@@ -429,6 +431,10 @@ class RideProvider with ChangeNotifier {
       _driverPhone = (drv['phone'] ?? _driverPhone).toString();
       _vehicleNumber = (drv['vehicle_number'] ?? _vehicleNumber).toString();
       _carModel = (drv['vehicle_model'] ?? drv['vehicle_category'] ?? _carModel).toString();
+      final photo = drv['profile_photo'] ?? drv['photo'];
+      if (photo != null && photo.toString().trim().isNotEmpty) {
+        _driverPhoto = photo.toString().trim();
+      }
       final r = double.tryParse(drv['rating']?.toString() ?? '');
       if (r != null) _driverRating = '${r.toStringAsFixed(1)} ★';
       _liveDriverLat = double.tryParse(drv['current_lat']?.toString() ?? '');
@@ -455,6 +461,7 @@ class RideProvider with ChangeNotifier {
     _bookingState = BookingState.idle;
     _liveServerStatus = 'cancelled';
     _hasRealDriver = false;
+    _driverPhoto = null;
     _activeBookingId = null;
     notifyListeners();
   }

@@ -11,6 +11,7 @@ import 'package:provider/provider.dart';
 import 'package:razorpay_flutter/razorpay_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/constants/api_constants.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/services/api_service.dart';
 import '../../core/services/notification_service.dart';
@@ -18,6 +19,7 @@ import '../../core/services/razorpay_service.dart';
 import '../../models/vehicle_model.dart';
 import '../../providers/language_provider.dart';
 import '../../providers/ride_provider.dart';
+import 'payment_success_screen.dart';
 import 'ride_completed_splash_screen.dart';
 import 'widgets/driver_match_dialog.dart';
 
@@ -828,13 +830,14 @@ class _RideTrackingScreenState extends State<RideTrackingScreen>
         // Markers Layer (Our Pickup Point, Drop Marker & Real Road Directional Vehicle)
         MarkerLayer(
           markers: [
-            // A. OUR LOCATION (PICKUP MARKER)
-            Marker(
-              point: _pickupLocation,
-              width: 100,
-              height: 100,
-              child: _buildPickupMarker(),
-            ),
+            // A. OUR LOCATION (PICKUP MARKER) - Disappears once driver enters OTP & trip starts!
+            if (!_isTripToDestination)
+              Marker(
+                point: _pickupLocation,
+                width: 100,
+                height: 100,
+                child: _buildPickupMarker(),
+              ),
 
             // B. DESTINATION (DROP MARKER)
             if (_isTripToDestination && _destinationLocation != null)
@@ -1303,6 +1306,15 @@ class _RideTrackingScreenState extends State<RideTrackingScreen>
         ? 'Chauffeured Rental Sedan (${rideProvider.rentalDays} ${rideProvider.rentalDays == 1 ? 'Day' : 'Days'})'
         : (isAuto ? 'Bajaj RE Auto - Chennai Yellow' : rideProvider.carModel);
 
+    // Resolve driver profile photo URL
+    String? driverPhoto = rideProvider.driverPhoto;
+    if (driverPhoto != null && driverPhoto.trim().isNotEmpty) {
+      if (!driverPhoto.startsWith('http')) {
+        final base = ApiConstants.serverUrl.replaceAll(RegExp(r'/+$'), '');
+        driverPhoto = '$base/${driverPhoto.startsWith('/') ? driverPhoto.substring(1) : driverPhoto}';
+      }
+    }
+
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
       decoration: BoxDecoration(
@@ -1359,14 +1371,33 @@ class _RideTrackingScreenState extends State<RideTrackingScreen>
                           ),
                         ],
                       ),
-                      child: Center(
-                        child: Icon(
-                          isAuto
-                              ? Icons.person_rounded
-                              : Icons.person_pin_circle_rounded,
-                          color: Colors.black87,
-                          size: 34,
-                        ),
+                      child: ClipOval(
+                        child: driverPhoto != null && driverPhoto.isNotEmpty
+                            ? Image.network(
+                                driverPhoto,
+                                width: 56,
+                                height: 56,
+                                fit: BoxFit.cover,
+                                errorBuilder: (context, error, stackTrace) =>
+                                    Center(
+                                  child: Icon(
+                                    isAuto
+                                        ? Icons.person_rounded
+                                        : Icons.person_pin_circle_rounded,
+                                    color: Colors.black87,
+                                    size: 34,
+                                  ),
+                                ),
+                              )
+                            : Center(
+                                child: Icon(
+                                  isAuto
+                                      ? Icons.person_rounded
+                                      : Icons.person_pin_circle_rounded,
+                                  color: Colors.black87,
+                                  size: 34,
+                                ),
+                              ),
                       ),
                     ),
                     Positioned(
@@ -2020,108 +2051,28 @@ class _RideTrackingScreenState extends State<RideTrackingScreen>
     );
   }
 
-  void _showPaymentSuccessDialog(String paymentId, int fare) {
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        contentPadding: const EdgeInsets.fromLTRB(24, 24, 24, 20),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 68,
-              height: 68,
-              decoration: const BoxDecoration(
-                color: Color(0xFFDCFCE7),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                Icons.check_circle_rounded,
-                color: Color(0xFF16A34A),
-                size: 42,
-              ),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              'Payment Successful!',
-              style: GoogleFonts.poppins(
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
-                color: const Color(0xFF0F172A),
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              '₹$fare paid securely via Razorpay',
-              style: GoogleFonts.inter(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: const Color(0xFF15803D),
-              ),
-            ),
-            const SizedBox(height: 14),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF1F5F9),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(
-                    Icons.receipt_long_rounded,
-                    size: 16,
-                    color: Color(0xFF64748B),
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    'Ref: $paymentId',
-                    style: GoogleFonts.robotoMono(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: const Color(0xFF334155),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 20),
-            SizedBox(
-              width: double.infinity,
-              height: 48,
-              child: ElevatedButton(
-                onPressed: () {
-                  Navigator.pop(ctx);
-                  if (_driverArrived && _isTripToDestination) {
-                    Future.delayed(const Duration(milliseconds: 300), () {
-                      if (mounted) _checkAndTriggerTripCompletion();
-                    });
-                  }
-                },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primaryYellow,
-                  foregroundColor: Colors.black,
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-                child: Text(
-                  _driverArrived ? 'View Trip Summary' : 'Continue Trip',
-                  style: GoogleFonts.poppins(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
+  Future<void> _showPaymentSuccessDialog(String paymentId, int fare) async {
+    final rideProvider = Provider.of<RideProvider>(context, listen: false);
+    final vehicle = rideProvider.selectedVehicle;
+
+    await PaymentSuccessScreen.push(
+      context,
+      fare: fare.toDouble(),
+      currency: '₹',
+      bookingId: rideProvider.rideOtp,
+      driverName: rideProvider.driverName.isNotEmpty ? rideProvider.driverName : 'Rajesh Kumar',
+      vehicleName: vehicle.name.isNotEmpty ? vehicle.name : 'Taxi',
+      vehicleNumber: rideProvider.vehicleNumber.isNotEmpty ? rideProvider.vehicleNumber : 'TN 38 BZ 9821',
+      etaMinutes: 4,
+      paymentId: paymentId,
+      paymentMethod: _selectedPaymentMethod,
     );
+
+    if (_driverArrived && _isTripToDestination) {
+      Future.delayed(const Duration(milliseconds: 300), () {
+        if (mounted) _checkAndTriggerTripCompletion();
+      });
+    }
   }
 
   // Check and trigger Trip Completion when BOTH arrived and paid

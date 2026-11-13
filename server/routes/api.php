@@ -92,6 +92,62 @@ Route::get('/fares', function () {
     ]);
 });
 
+// ============================================================================
+// BROADCAST PUSH NOTIFICATIONS API (User & Driver Apps)
+// ============================================================================
+Route::post('/notifications/register-token', function (Request $request) {
+    $token = trim((string) $request->input('fcm_token'));
+    if (empty($token)) {
+        return response()->json(['status' => false, 'message' => 'Token required.'], 422);
+    }
+
+    $appType = in_array($request->input('app_type'), ['user', 'driver'])
+        ? $request->input('app_type')
+        : 'user';
+
+    \App\Models\NammaDeviceToken::updateOrCreate(
+        ['fcm_token' => $token],
+        [
+            'app_type'       => $appType,
+            'phone'          => $request->input('phone'),
+            'platform'       => $request->input('platform', 'android'),
+            'last_active_at' => now(),
+        ]
+    );
+
+    return response()->json([
+        'status'  => true,
+        'message' => 'Device token registered successfully.',
+    ]);
+});
+
+Route::get('/notifications/active', function (Request $request) {
+    $appType = $request->query('app_type', 'user');
+    $afterId = (int) $request->query('after_id', 0);
+
+    $query = \App\Models\NammaBroadcastNotification::query();
+    if ($afterId > 0) {
+        $query->where('id', '>', $afterId);
+    } else {
+        // Last 24 hours if no after_id
+        $query->where('created_at', '>=', now()->subHours(24));
+    }
+
+    // Filter by target: matches 'both' or specific appType
+    $query->where(function ($q) use ($appType) {
+        $q->where('target_app', 'both')
+          ->orWhere('target_app', $appType);
+    });
+
+    $notifications = $query->orderBy('id', 'desc')->limit(10)->get();
+
+    return response()->json([
+        'status' => true,
+        'count'  => $notifications->count(),
+        'data'   => $notifications,
+    ]);
+});
+
 Route::get('/user', function (Request $request) {
     return $request->user();
 })->middleware('auth:sanctum');

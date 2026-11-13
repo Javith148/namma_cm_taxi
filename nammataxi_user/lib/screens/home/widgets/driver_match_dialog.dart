@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
+import '../../../core/constants/api_constants.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../providers/ride_provider.dart';
 
@@ -225,15 +226,53 @@ class _DriverMatchDialogState extends State<DriverMatchDialog>
                       children: [
                         Row(
                           children: [
-                            CircleAvatar(
-                              radius: 26,
-                              backgroundColor: AppColors.primaryYellow,
-                              child: const Icon(
-                                Icons.person,
-                                color: Colors.black,
-                                size: 30,
-                              ),
-                            ),
+                          Builder(
+                            builder: (context) {
+                              String? photoUrl = rideProvider.driverPhoto;
+                              if (photoUrl != null && photoUrl.trim().isNotEmpty) {
+                                if (!photoUrl.startsWith('http')) {
+                                  final base = ApiConstants.serverUrl.replaceAll(RegExp(r'/+$'), '');
+                                  photoUrl = '$base/${photoUrl.startsWith('/') ? photoUrl.substring(1) : photoUrl}';
+                                }
+                              }
+
+                              return Container(
+                                width: 52,
+                                height: 52,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: AppColors.primaryYellow,
+                                  border: Border.all(color: Colors.white, width: 2),
+                                  boxShadow: const [
+                                    BoxShadow(
+                                      color: Colors.black12,
+                                      blurRadius: 4,
+                                      offset: Offset(0, 2),
+                                    ),
+                                  ],
+                                ),
+                                child: ClipOval(
+                                  child: photoUrl != null && photoUrl.isNotEmpty
+                                      ? Image.network(
+                                          photoUrl,
+                                          width: 52,
+                                          height: 52,
+                                          fit: BoxFit.cover,
+                                          errorBuilder: (context, error, stackTrace) => const Icon(
+                                            Icons.person,
+                                            color: Colors.black,
+                                            size: 30,
+                                          ),
+                                        )
+                                      : const Icon(
+                                          Icons.person,
+                                          color: Colors.black,
+                                          size: 30,
+                                        ),
+                                ),
+                              );
+                            },
+                          ),
                             const SizedBox(width: 12),
                             Expanded(
                               child: Column(

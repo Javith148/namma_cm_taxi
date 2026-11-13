@@ -3,10 +3,15 @@ class ApiConstants {
   // SERVER CONFIGURATION
   // ---------------------------------------------------------------------------
   /// Public ngrok tunnel URL
-  static const String serverUrl = 'https://d0c9-2406-7400-ff03-c88a-7116-77b5-f2af-22c1.ngrok-free.app';
+  static const String serverUrl = 'https://7de4-2406-7400-ff03-c88a-7116-77b5-f2af-22c1.ngrok-free.app/';
 
   /// Global Base URL for all APIs in Namma Taxi
-  static String get baseUrl => '$serverUrl/api';
+  static String get baseUrl {
+    final clean = serverUrl.endsWith('/')
+        ? serverUrl.substring(0, serverUrl.length - 1)
+        : serverUrl;
+    return '$clean/api';
+  }
 
   // Local fallback hosts
   static const String pcHost = '127.0.0.1';

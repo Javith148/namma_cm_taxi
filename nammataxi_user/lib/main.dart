@@ -10,6 +10,7 @@ import 'providers/language_provider.dart';
 import 'providers/navigation_provider.dart';
 import 'providers/ride_provider.dart';
 import 'screens/splash/splash_screen.dart';
+import 'screens/home/payment_success_screen.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -70,7 +71,7 @@ class NammaTaxiApp extends StatelessWidget {
       title: AppStrings.appName,
       theme: AppTheme.lightTheme,
       locale: langProvider.currentLocale,
-      home: const SplashScreen(),
+      home: const PaymentSuccessScreen(),
     );
   }
 }
