@@ -30,30 +30,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
   DateTime? _selectedDate;
   bool _isLoading = false;
   String? _phoneServerError;
-  List<String> _deviceSimNumbers = [];
-
-  @override
-  void initState() {
-    super.initState();
-    _detectDeviceSimNumbers();
-  }
-
-  void _detectDeviceSimNumbers() async {
-    try {
-      final numbers = await SimVerificationService.getDevicePhoneNumbers();
-      if (mounted && numbers.isNotEmpty) {
-        setState(() {
-          _deviceSimNumbers = numbers;
-          if (_phoneController.text.isEmpty && numbers.isNotEmpty) {
-            final clean = SimVerificationService.normalizeTo10Digits(numbers.first);
-            if (clean.length == 10) {
-              _phoneController.text = clean;
-            }
-          }
-        });
-      }
-    } catch (_) {}
-  }
 
   @override
   void dispose() {
@@ -466,49 +442,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           return null;
                         },
                       ),
-
-                      if (_deviceSimNumbers.isNotEmpty) ...[
-                        const SizedBox(height: 10),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 6,
-                          children: _deviceSimNumbers.map((simNum) {
-                            final clean = SimVerificationService.normalizeTo10Digits(simNum);
-                            return InkWell(
-                              borderRadius: BorderRadius.circular(20),
-                              onTap: () {
-                                setState(() {
-                                  _phoneController.text = clean;
-                                  _phoneServerError = null;
-                                });
-                              },
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                                decoration: BoxDecoration(
-                                  color: AppColors.primaryYellow.withValues(alpha: 0.18),
-                                  borderRadius: BorderRadius.circular(20),
-                                  border: Border.all(color: AppColors.primaryYellow, width: 1.2),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    const Icon(Icons.sim_card_rounded, size: 15, color: Colors.black87),
-                                    const SizedBox(width: 5),
-                                    Text(
-                                      'SIM: $clean',
-                                      style: GoogleFonts.inter(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w700,
-                                        color: Colors.black87,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            );
-                          }).toList(),
-                        ),
-                      ],
 
                       const SizedBox(height: 16),
 
