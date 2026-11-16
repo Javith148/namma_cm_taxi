@@ -6,7 +6,10 @@ import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/localization/language_selector_sheet.dart';
 import '../../core/services/api_service.dart';
+import '../../core/services/sim_verification_service.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/language_provider.dart';
+import '../main_layout_screen.dart';
 import 'otp_screen.dart';
 
 class RegisterScreen extends StatefulWidget {
@@ -28,6 +31,30 @@ class _RegisterScreenState extends State<RegisterScreen> {
   DateTime? _selectedDate;
   bool _isLoading = false;
   String? _phoneServerError;
+  List<String> _deviceSimNumbers = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _detectDeviceSimNumbers();
+  }
+
+  void _detectDeviceSimNumbers() async {
+    try {
+      final numbers = await SimVerificationService.getDevicePhoneNumbers();
+      if (mounted && numbers.isNotEmpty) {
+        setState(() {
+          _deviceSimNumbers = numbers;
+          if (_phoneController.text.isEmpty && numbers.isNotEmpty) {
+            final clean = SimVerificationService.normalizeTo10Digits(numbers.first);
+            if (clean.length == 10) {
+              _phoneController.text = clean;
+            }
+          }
+        });
+      }
+    } catch (_) {}
+  }
 
   @override
   void dispose() {
@@ -92,7 +119,27 @@ class _RegisterScreenState extends State<RegisterScreen> {
     final gender = _selectedGender;
     final dob = _dobController.text.trim();
 
-    // Call Laravel API to store registration in MySQL table 'namma_user_registers'
+    // 📱 STEP 1: Check if the entered mobile number belongs to the SIM card in this device
+    final simResult = await SimVerificationService.verifyPhoneNumber(
+      phone,
+      isTamil: lang.isTamil,
+    );
+
+    if (!simResult.isMatched) {
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+        _phoneServerError = simResult.errorMessage ??
+            (lang.isTamil
+                ? 'இந்த மொபைல் எண் ($phone) உங்கள் போனில் உள்ள சிம் கார்டுடன் பொருந்தவில்லை! உங்கள் போனில் உள்ள எண்ணை மட்டுமே பதிவு செய்ய முடியும்.'
+                : 'The entered mobile number ($phone) does not match the SIM card on this device.');
+      });
+      _formKey.currentState?.validate();
+      HapticFeedback.vibrate();
+      return; // ⛔ STOP! SIM verification failed!
+    }
+
+    // 🚀 STEP 2: Call Laravel API to store registration in MySQL table 'namma_user_registers'
     final apiResult = await ApiService.registerUser(
       name: name,
       phone: phone,
@@ -116,29 +163,56 @@ class _RegisterScreenState extends State<RegisterScreen> {
         _phoneServerError = serverMsg.toString();
       });
       _formKey.currentState?.validate();
-      return; // ⛔ STOP HERE! Do NOT go to OTP screen!
+      return; // ⛔ STOP HERE!
     }
 
-    // Generate random 4-digit OTP
-    final random = Random();
-    final generatedOtp = (1000 + random.nextInt(9000)).toString();
-    debugPrint('==========================================');
-    debugPrint('🚕 [NAMMA TAXI USER] REGISTER OTP for $phone : $generatedOtp');
-    debugPrint('==========================================');
+    // ✅ STEP 3: Both SIM and registration succeed! Register in AuthProvider directly (NO OTP SCREEN!)
+    try {
+      final authProvider = Provider.of<AuthProvider>(context, listen: false);
+      await authProvider.register(
+        name: name,
+        phone: phone,
+        email: email,
+        gender: gender ?? 'Not specified',
+        dob: dob,
+        token: apiResult['token']?.toString(),
+      );
+    } catch (e) {
+      debugPrint('Auth register error: $e');
+    }
 
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => OtpScreen(
-          name: name,
-          phone: phone,
-          generatedOtp: generatedOtp,
-          isRegister: true,
-          email: email,
-          gender: gender,
-          dob: dob,
-          token: apiResult['token']?.toString(),
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Row(
+          children: [
+            const Icon(Icons.verified_user_rounded, color: Colors.black),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                lang.isTamil
+                    ? 'சிம் சரிபார்க்கப்பட்டது! வணக்கம், $name! கணக்கு வெற்றிகரமாக உருவாக்கப்பட்டது.'
+                    : 'SIM Verified! Welcome, $name! Account created successfully.',
+                style: GoogleFonts.inter(
+                  fontWeight: FontWeight.w700,
+                  color: Colors.black,
+                ),
+              ),
+            ),
+          ],
         ),
+        backgroundColor: AppColors.primaryYellow,
+        duration: const Duration(seconds: 2),
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       ),
+    );
+
+    // Directly navigate to Homepage (MainLayoutScreen)
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const MainLayoutScreen()),
+      (route) => false,
     );
   }
 
@@ -393,6 +467,49 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           return null;
                         },
                       ),
+
+                      if (_deviceSimNumbers.isNotEmpty) ...[
+                        const SizedBox(height: 10),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          children: _deviceSimNumbers.map((simNum) {
+                            final clean = SimVerificationService.normalizeTo10Digits(simNum);
+                            return InkWell(
+                              borderRadius: BorderRadius.circular(20),
+                              onTap: () {
+                                setState(() {
+                                  _phoneController.text = clean;
+                                  _phoneServerError = null;
+                                });
+                              },
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                decoration: BoxDecoration(
+                                  color: AppColors.primaryYellow.withValues(alpha: 0.18),
+                                  borderRadius: BorderRadius.circular(20),
+                                  border: Border.all(color: AppColors.primaryYellow, width: 1.2),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(Icons.sim_card_rounded, size: 15, color: Colors.black87),
+                                    const SizedBox(width: 5),
+                                    Text(
+                                      'SIM: $clean',
+                                      style: GoogleFonts.inter(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        color: Colors.black87,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                      ],
 
                       const SizedBox(height: 16),
 

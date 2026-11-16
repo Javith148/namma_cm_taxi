@@ -3,7 +3,7 @@ class ApiConstants {
   // SERVER CONFIGURATION
   // ---------------------------------------------------------------------------
   /// Public ngrok tunnel URL
-  static const String serverUrl = 'https://7de4-2406-7400-ff03-c88a-7116-77b5-f2af-22c1.ngrok-free.app/';
+  static const String serverUrl = 'https://f41e-2406-7400-ff03-30ab-95e8-6ee7-504c-f951.ngrok-free.app';
 
   /// Global Base URL for all APIs in Namma Taxi
   static String get baseUrl {

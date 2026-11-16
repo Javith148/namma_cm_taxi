@@ -71,7 +71,7 @@ class NammaTaxiApp extends StatelessWidget {
       title: AppStrings.appName,
       theme: AppTheme.lightTheme,
       locale: langProvider.currentLocale,
-      home: const PaymentSuccessScreen(),
+      home: const SplashScreen(),
     );
   }
 }

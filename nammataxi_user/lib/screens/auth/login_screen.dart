@@ -6,7 +6,10 @@ import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/localization/language_selector_sheet.dart';
 import '../../core/services/api_service.dart';
+import '../../core/services/sim_verification_service.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/language_provider.dart';
+import '../main_layout_screen.dart';
 import 'otp_screen.dart';
 import 'register_screen.dart';
 
@@ -23,6 +26,30 @@ class _LoginScreenState extends State<LoginScreen> {
   final _phoneController = TextEditingController();
   bool _isLoading = false;
   String? _loginErrorBanner;
+  List<String> _deviceSimNumbers = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _detectDeviceSimNumbers();
+  }
+
+  void _detectDeviceSimNumbers() async {
+    try {
+      final numbers = await SimVerificationService.getDevicePhoneNumbers();
+      if (mounted && numbers.isNotEmpty) {
+        setState(() {
+          _deviceSimNumbers = numbers;
+          if (_phoneController.text.isEmpty && numbers.isNotEmpty) {
+            final clean = SimVerificationService.normalizeTo10Digits(numbers.first);
+            if (clean.length == 10) {
+              _phoneController.text = clean;
+            }
+          }
+        });
+      }
+    } catch (_) {}
+  }
 
   @override
   void dispose() {
@@ -43,15 +70,34 @@ class _LoginScreenState extends State<LoginScreen> {
 
     final phone = _phoneController.text.trim();
     final name = _usernameController.text.trim();
+    final lang = Provider.of<LanguageProvider>(context, listen: false);
 
-    // Verify if both name and mobile number match in MySQL database (namma_user_registers)
+    // 📱 STEP 1: Check if the entered mobile number belongs to the SIM card in this device
+    final simResult = await SimVerificationService.verifyPhoneNumber(
+      phone,
+      isTamil: lang.isTamil,
+    );
+
+    if (!simResult.isMatched) {
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+        _loginErrorBanner = simResult.errorMessage ??
+            (lang.isTamil
+                ? 'இந்த மொபைல் எண் ($phone) உங்கள் போனில் உள்ள சிம் கார்டுடன் பொருந்தவில்லை! உங்கள் போனில் உள்ள சிம் கார்டு எண்ணை மட்டுமே பயன்படுத்த முடியும்.'
+                : 'The entered mobile number ($phone) does not match the SIM card on this device.');
+      });
+      HapticFeedback.vibrate();
+      return; // ⛔ Stop navigation, SIM verification failed!
+    }
+
+    // 🚀 STEP 2: Verify if both name and mobile number match in MySQL database (namma_user_registers)
     final result = await ApiService.loginUser(phone: phone, name: name);
 
     if (!mounted) return;
     setState(() => _isLoading = false);
 
     if (!result['success']) {
-      final lang = Provider.of<LanguageProvider>(context, listen: false);
       String errorMsg = result['message'] ?? 'Account not found. Please click register to create a new account.';
 
       if (result['isNameMismatch'] == true) {
@@ -70,12 +116,7 @@ class _LoginScreenState extends State<LoginScreen> {
       return; // ⛔ Stop navigation, credentials don't match!
     }
 
-    // Both name and phone match in DB! Generate OTP and navigate to OtpScreen
-    final random = Random();
-    final generatedOtp = (1000 + random.nextInt(9000)).toString();
-    debugPrint('==========================================');
-    debugPrint('🚕 [NAMMA TAXI USER] LOGIN OTP for $phone : $generatedOtp');
-    debugPrint('==========================================');
+    // ✅ STEP 3: Both SIM and account match! Log the user in directly (NO OTP SCREEN!)
     final token = result['token']?.toString();
     final userData = result['data'] is Map<String, dynamic>
         ? result['data'] as Map<String, dynamic>
@@ -87,24 +128,52 @@ class _LoginScreenState extends State<LoginScreen> {
         ? userData['name'].toString()
         : name;
 
-    // Navigate to OtpScreen with arguments including 30-Day JWT Token
-    Navigator.of(context).push(
-      PageRouteBuilder(
-        transitionDuration: const Duration(milliseconds: 300),
-        pageBuilder: (_, animation, secondaryAnimation) => FadeTransition(
-          opacity: animation,
-          child: OtpScreen(
-            name: registeredName,
-            phone: phone,
-            generatedOtp: generatedOtp,
-            isRegister: false,
-            email: userData?['email']?.toString(),
-            gender: userData?['gender']?.toString(),
-            dob: userData?['dob']?.toString(),
-            token: token,
-          ),
+    try {
+      final authProvider = Provider.of<AuthProvider>(context, listen: false);
+      await authProvider.login(
+        name: registeredName,
+        phone: phone,
+        email: userData?['email']?.toString(),
+        gender: userData?['gender']?.toString(),
+        dob: userData?['dob']?.toString(),
+        token: token,
+      );
+    } catch (e) {
+      debugPrint('Auth login error: $e');
+    }
+
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Row(
+          children: [
+            const Icon(Icons.verified_user_rounded, color: Colors.black),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                lang.isTamil
+                    ? 'சிம் சரிபார்க்கப்பட்டது! வணக்கம், $registeredName!'
+                    : 'SIM Verified! Welcome, $registeredName!',
+                style: GoogleFonts.inter(
+                  fontWeight: FontWeight.w700,
+                  color: Colors.black,
+                ),
+              ),
+            ),
+          ],
         ),
+        backgroundColor: AppColors.primaryYellow,
+        duration: const Duration(seconds: 2),
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       ),
+    );
+
+    // Directly navigate to HomePage (MainLayoutScreen)
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const MainLayoutScreen()),
+      (route) => false,
     );
   }
 
@@ -425,6 +494,49 @@ class _LoginScreenState extends State<LoginScreen> {
                           return null;
                         },
                       ),
+
+                      if (_deviceSimNumbers.isNotEmpty) ...[
+                        const SizedBox(height: 10),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          children: _deviceSimNumbers.map((simNum) {
+                            final clean = SimVerificationService.normalizeTo10Digits(simNum);
+                            return InkWell(
+                              borderRadius: BorderRadius.circular(20),
+                              onTap: () {
+                                setState(() {
+                                  _phoneController.text = clean;
+                                  _loginErrorBanner = null;
+                                });
+                              },
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                decoration: BoxDecoration(
+                                  color: AppColors.primaryYellow.withValues(alpha: 0.18),
+                                  borderRadius: BorderRadius.circular(20),
+                                  border: Border.all(color: AppColors.primaryYellow, width: 1.2),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(Icons.sim_card_rounded, size: 15, color: Colors.black87),
+                                    const SizedBox(width: 5),
+                                    Text(
+                                      'SIM: $clean',
+                                      style: GoogleFonts.inter(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        color: Colors.black87,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                      ],
 
                       const SizedBox(height: 26),
 
