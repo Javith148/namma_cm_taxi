@@ -10,7 +10,6 @@ import '../../core/services/sim_verification_service.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/language_provider.dart';
 import '../main_layout_screen.dart';
-import 'otp_screen.dart';
 import 'register_screen.dart';
 
 class LoginScreen extends StatefulWidget {
