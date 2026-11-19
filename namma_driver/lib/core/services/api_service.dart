@@ -1,6 +1,9 @@
 import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import '../../main.dart';
+import '../../screens/auth/driver_login_screen.dart';
 import '../constants/api_constants.dart';
 import 'storage_service.dart';
 
@@ -10,6 +13,67 @@ class ApiService {
   ApiService._internal();
 
   static Dio? _dioInstance;
+  static bool _isHandlingAccountDeleted = false;
+  static VoidCallback? onAccountDeleted;
+
+  /// Trigger immediate driver logout and return to login screen when account is deleted
+  static Future<void> handleAccountDeleted() async {
+    if (_isHandlingAccountDeleted) return;
+    _isHandlingAccountDeleted = true;
+    debugPrint('🚨 [ApiService] Driver Account Deletion detected! Executing immediate logout...');
+
+    try {
+      await StorageService().clearAll();
+      await StorageService().clearDriver();
+      await StorageService().clearToken();
+      await StorageService().setDutyStatus(false);
+    } catch (_) {}
+
+    try {
+      onAccountDeleted?.call();
+    } catch (e) {
+      debugPrint('onAccountDeleted callback error: $e');
+    }
+
+    try {
+      final nav = NammaDriverApp.navigatorKey.currentState;
+      if (nav != null) {
+        nav.pushAndRemoveUntil(
+          MaterialPageRoute(builder: (_) => const DriverLoginScreen()),
+          (route) => false,
+        );
+
+        final mContext = NammaDriverApp.navigatorKey.currentContext;
+        if (mContext != null) {
+          ScaffoldMessenger.of(mContext).showSnackBar(
+            const SnackBar(
+              content: Row(
+                children: [
+                  Icon(Icons.warning_amber_rounded, color: Colors.white),
+                  SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Your driver account has been deleted by administrator.',
+                      style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ],
+              ),
+              backgroundColor: Colors.redAccent,
+              duration: Duration(seconds: 5),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
+      }
+    } catch (e) {
+      debugPrint('Direct nav logout error: $e');
+    }
+
+    Future.delayed(const Duration(seconds: 4), () {
+      _isHandlingAccountDeleted = false;
+    });
+  }
 
   /// Global Dio HTTP Client Singleton
   static Dio get dio {
@@ -37,6 +101,15 @@ class ApiService {
               if (phone != null && phone.isNotEmpty) {
                 options.headers['X-Driver-Phone'] = phone;
               }
+              final driver = await StorageService().getDriver();
+              if (driver != null) {
+                if (driver.id.isNotEmpty) {
+                  options.headers['X-Driver-Id'] = driver.id;
+                }
+                if (driver.phone.isNotEmpty && (phone == null || phone.isEmpty)) {
+                  options.headers['X-Driver-Phone'] = driver.phone;
+                }
+              }
             } catch (_) {}
 
             debugPrint('🌐 [DIO Request] ${options.method} -> ${options.uri}');
@@ -44,10 +117,22 @@ class ApiService {
           },
           onResponse: (response, handler) {
             debugPrint('✅ [DIO Response ${response.statusCode}] <- ${response.requestOptions.uri}');
+            if (response.data is Map) {
+              final map = response.data as Map;
+              if (map['account_deleted'] == true || map['account_status'] == 'deleted') {
+                ApiService.handleAccountDeleted();
+              }
+            }
             return handler.next(response);
           },
           onError: (DioException e, handler) {
             debugPrint('❌ [DIO Error ${e.response?.statusCode}] ${e.message}');
+            if (e.response?.data is Map) {
+              final map = e.response!.data as Map;
+              if (map['account_deleted'] == true || map['account_status'] == 'deleted') {
+                ApiService.handleAccountDeleted();
+              }
+            }
             return handler.next(e);
           },
         ),
@@ -431,7 +516,11 @@ class ApiService {
       );
 
       if (response.statusCode == 200 && response.data is Map) {
-        return Map<String, dynamic>.from(response.data as Map);
+        final map = Map<String, dynamic>.from(response.data as Map);
+        if (map['account_deleted'] == true || map['account_status'] == 'deleted') {
+          handleAccountDeleted();
+        }
+        return map;
       }
     } on DioException catch (e) {
       debugPrint('ApiService.checkApprovalStatus Dio note: ${e.message}');
@@ -485,6 +574,11 @@ class ApiService {
           ? Map<String, dynamic>.from(rawData)
           : <String, dynamic>{};
 
+      if (data['account_deleted'] == true || data['account_status'] == 'deleted') {
+        handleAccountDeleted();
+        return {'success': false, 'account_deleted': true, 'error': 'Account deleted'};
+      }
+
       if (response.statusCode == 200 && data['data'] != null) {
         final token = data['token']?.toString();
         if (token != null && token.isNotEmpty) {
@@ -537,7 +631,11 @@ class ApiService {
       );
 
       if (response.statusCode == 200 && response.data is Map) {
-        return Map<String, dynamic>.from(response.data as Map);
+        final map = Map<String, dynamic>.from(response.data as Map);
+        if (map['account_deleted'] == true || map['account_status'] == 'deleted') {
+          handleAccountDeleted();
+        }
+        return map;
       }
     } catch (e) {
       debugPrint('ApiService.requestPayout note: $e');
@@ -630,7 +728,11 @@ class ApiService {
         },
       );
       if (response.statusCode == 200 && response.data is Map) {
-        return Map<String, dynamic>.from(response.data as Map);
+        final map = Map<String, dynamic>.from(response.data as Map);
+        if (map['account_deleted'] == true || map['account_status'] == 'deleted') {
+          handleAccountDeleted();
+        }
+        return map;
       }
     } catch (e) {
       debugPrint('ApiService.pollIncomingRide note: $e');
@@ -651,7 +753,11 @@ class ApiService {
         },
       );
       if (response.statusCode == 200 && response.data is Map) {
-        return Map<String, dynamic>.from(response.data as Map);
+        final map = Map<String, dynamic>.from(response.data as Map);
+        if (map['account_deleted'] == true || map['account_status'] == 'deleted') {
+          handleAccountDeleted();
+        }
+        return map;
       }
     } on DioException catch (e) {
       final raw = e.response?.data;
@@ -716,7 +822,11 @@ class ApiService {
         },
       );
       if (response.statusCode == 200 && response.data is Map) {
-        return Map<String, dynamic>.from(response.data as Map);
+        final map = Map<String, dynamic>.from(response.data as Map);
+        if (map['account_deleted'] == true || map['account_status'] == 'deleted') {
+          handleAccountDeleted();
+        }
+        return map;
       }
     } on DioException catch (e) {
       final raw = e.response?.data;
@@ -731,7 +841,7 @@ class ApiService {
 
   /// 17. Complete Ride at Drop Location
   /// Endpoint: POST /api/driver/rides/complete
-  Future<bool> completeRide(String bookingId, {String? phone}) async {
+  Future<bool> completeRide(String bookingId, {String? phone, String? paymentMethod}) async {
     try {
       final activePhone = phone ?? await StorageService().getActivePhone();
       final response = await dio.post(
@@ -739,6 +849,7 @@ class ApiService {
         data: {
           'booking_id': bookingId,
           if (activePhone != null && activePhone.isNotEmpty) 'phone': activePhone,
+          if (paymentMethod != null && paymentMethod.isNotEmpty) 'payment_method': paymentMethod,
         },
       );
       return response.statusCode == 200;
@@ -746,5 +857,153 @@ class ApiService {
       debugPrint('ApiService.completeRide note: $e');
       return false;
     }
+  }
+
+  /// 17B. Update Ride Payment Method (QR Scanner / Cash in Hand)
+  /// Endpoint: POST /api/rides/{bookingId}/payment
+  Future<bool> updateRidePayment(String bookingId, {required String paymentMethod}) async {
+    try {
+      final response = await dio.post(
+        '${ApiConstants.baseUrl}/rides/$bookingId/payment',
+        data: {'payment_method': paymentMethod},
+      );
+      return response.statusCode == 200;
+    } catch (e) {
+      debugPrint('ApiService.updateRidePayment note: $e');
+      return false;
+    }
+  }
+
+  /// 18. Live Synced Fares
+  /// Endpoint: GET /api/fares
+  Future<Map<String, dynamic>> getLiveFares() async {
+    try {
+      final response = await dio.get('${ApiConstants.baseUrl}/fares');
+      if (response.statusCode == 200 && response.data is Map) {
+        final map = Map<String, dynamic>.from(response.data as Map);
+        if (map['account_deleted'] == true || map['account_status'] == 'deleted') {
+          handleAccountDeleted();
+        }
+        return map;
+      }
+    } catch (e) {
+      debugPrint('ApiService.getLiveFares note: $e');
+    }
+    return {};
+  }
+
+  /// 19. Get Driver Trip History from Database
+  /// Endpoint: GET /api/driver/trips/history
+  Future<List<Map<String, dynamic>>> getDriverTripHistory({String? phone, String? driverId}) async {
+    try {
+      final activePhone = phone ?? await StorageService().getActivePhone();
+      final activeDriver = await StorageService().getDriver();
+      final activeId = driverId ?? activeDriver?.id;
+      final response = await dio.get(
+        ApiConstants.getTripHistory,
+        queryParameters: {
+          if (activePhone != null && activePhone.isNotEmpty) 'phone': activePhone,
+          if (activeId != null && activeId.isNotEmpty) 'driver_id': activeId,
+        },
+      );
+      if (response.statusCode == 200 && response.data is Map) {
+        final data = response.data['data'];
+        if (data is List) {
+          return data.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+        }
+      }
+    } catch (e) {
+      debugPrint('ApiService.getDriverTripHistory note: $e');
+    }
+    return [];
+  }
+
+  /// 20. Get Driver Ratings & Rider Reviews
+  /// Endpoint: GET /api/driver/ratings
+  Future<Map<String, dynamic>?> getDriverRatings({String? phone, String? driverId}) async {
+    try {
+      final activePhone = phone ?? await StorageService().getActivePhone();
+      final activeDriver = await StorageService().getDriver();
+      final activeId = driverId ?? activeDriver?.id;
+      final response = await dio.get(
+        ApiConstants.getRatings,
+        queryParameters: {
+          if (activePhone != null && activePhone.isNotEmpty) 'phone': activePhone,
+          if (activeId != null && activeId.isNotEmpty) 'driver_id': activeId,
+        },
+      );
+      if (response.statusCode == 200 && response.data is Map) {
+        final map = Map<String, dynamic>.from(response.data as Map);
+        if (map['account_deleted'] == true || map['account_status'] == 'deleted') {
+          handleAccountDeleted();
+        }
+        return map;
+      }
+    } catch (e) {
+      debugPrint('ApiService.getDriverRatings note: $e');
+    }
+    return null;
+  }
+
+  /// 20b. Get Driver Live Earnings & Daily/Weekly Statistics from MySQL Database
+  /// Endpoint: GET /api/driver/earnings
+  Future<Map<String, dynamic>?> getDriverEarnings({String? phone, String? driverId}) async {
+    try {
+      final activePhone = phone ?? await StorageService().getActivePhone();
+      final activeDriver = await StorageService().getDriver();
+      final activeId = driverId ?? activeDriver?.id;
+      final cleanDigits = (activePhone != null && activePhone.isNotEmpty)
+          ? activePhone.replaceAll(RegExp(r'\D'), '')
+          : null;
+      final phoneParam = (cleanDigits != null && cleanDigits.length >= 10)
+          ? cleanDigits.substring(cleanDigits.length - 10)
+          : activePhone;
+
+      final response = await dio.get(
+        ApiConstants.getEarnings,
+        queryParameters: {
+          if (phoneParam != null && phoneParam.isNotEmpty) 'phone': phoneParam,
+          if (activeId != null && activeId.isNotEmpty) 'driver_id': activeId,
+        },
+      );
+      if (response.statusCode == 200 && response.data is Map) {
+        final map = Map<String, dynamic>.from(response.data as Map);
+        if (map['account_deleted'] == true || map['account_status'] == 'deleted') {
+          handleAccountDeleted();
+        }
+        return map;
+      }
+    } catch (e) {
+      debugPrint('ApiService.getDriverEarnings note: $e');
+    }
+    return null;
+  }
+
+  /// 21. Instant Wallet Withdrawal to Bank Account (Razorpay Payout)
+  /// Endpoint: POST /api/driver/wallet/withdraw
+  Future<Map<String, dynamic>> withdrawWallet({
+    required double amount,
+    String? phone,
+  }) async {
+    try {
+      final activePhone = phone ?? await StorageService().getActivePhone();
+      final response = await dio.post(
+        ApiConstants.withdrawWallet,
+        data: {
+          'amount': amount,
+          if (activePhone != null && activePhone.isNotEmpty) 'phone': activePhone,
+        },
+      );
+      if (response.data is Map) {
+        return Map<String, dynamic>.from(response.data as Map);
+      }
+    } on DioException catch (e) {
+      if (e.response?.data is Map) {
+        return Map<String, dynamic>.from(e.response!.data as Map);
+      }
+    } catch (e) {
+      debugPrint('ApiService.withdrawWallet note: $e');
+    }
+    return {'status': false, 'message': 'Network error during withdrawal.'};
   }
 }

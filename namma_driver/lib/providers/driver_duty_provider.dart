@@ -42,14 +42,23 @@ class DriverDutyProvider with ChangeNotifier {
 
   Future<void> _initDuty() async {
     _isOnline = await _storageService.getDutyStatus();
+    if (_isOnline) {
+      try {
+        final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+        if (!serviceEnabled) {
+          _isOnline = false;
+          await _storageService.setDutyStatus(false);
+        }
+      } catch (_) {}
+    }
     notifyListeners();
   }
 
-  bool toggleOnline({
+  Future<bool> toggleOnline({
     required bool online,
     required AuthProvider authProvider,
     required TripProvider tripProvider,
-  }) {
+  }) async {
     _dutyBlockMessage = '';
 
     // Check Admin Approval requirement as requested by the user
@@ -61,6 +70,42 @@ class DriverDutyProvider with ChangeNotifier {
       _stopLocationStream();
       notifyListeners();
       return false;
+    }
+
+    if (online) {
+      // 1. Check if device location service (GPS) is turned ON
+      bool serviceEnabled = false;
+      try {
+        serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      } catch (e) {
+        debugPrint('Geolocator service check note: $e');
+      }
+
+      if (!serviceEnabled) {
+        _dutyBlockMessage = 'Device location (GPS) is turned off. Please turn ON Location to go Online.';
+        _isOnline = false;
+        _storageService.setDutyStatus(false);
+        _stopLocationStream();
+        notifyListeners();
+        try {
+          await Geolocator.openLocationSettings();
+        } catch (_) {}
+        return false;
+      }
+
+      // 2. Check location permissions
+      LocationPermission permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever) {
+        _dutyBlockMessage = 'Location permission is required to detect your location and go Online.';
+        _isOnline = false;
+        _storageService.setDutyStatus(false);
+        _stopLocationStream();
+        notifyListeners();
+        return false;
+      }
     }
 
     _isOnline = online;

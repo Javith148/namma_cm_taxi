@@ -37,14 +37,6 @@
                     <i class="fa-solid fa-id-card"></i>
                 </div>
             </div>
-            <div class="mt-4 pt-3 border-t border-amber-100/70 flex items-center justify-between text-[11px]">
-                <span class="text-emerald-600 font-semibold flex items-center gap-1">
-                    <i class="fa-solid fa-circle-check text-[9px]"></i> {{ $approvedDrivers }} Verified
-                </span>
-                <span class="text-amber-600 font-semibold flex items-center gap-1">
-                    <i class="fa-solid fa-clock text-[9px]"></i> {{ $pendingDrivers }} Pending
-                </span>
-            </div>
         </div>
 
         <!-- 2. Registered Riders -->
@@ -57,12 +49,6 @@
                 <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-red-500 to-red-600 text-white flex items-center justify-center text-base shadow-md shadow-red-500/20">
                     <i class="fa-solid fa-user-group"></i>
                 </div>
-            </div>
-            <div class="mt-4 pt-3 border-t border-amber-100/70 flex items-center justify-between text-[11px]">
-                <span class="text-slate-500 font-medium">Passenger Base</span>
-                <a href="{{ url('/admin/users') }}" class="text-red-600 hover:text-red-700 font-bold flex items-center gap-1">
-                    Manage <i class="fa-solid fa-arrow-right text-[8px]"></i>
-                </a>
             </div>
         </div>
 
@@ -77,14 +63,6 @@
                     <i class="fa-solid fa-route"></i>
                 </div>
             </div>
-            <div class="mt-4 pt-3 border-t border-amber-100/70 flex items-center justify-between text-[11px]">
-                <span class="text-emerald-600 font-semibold flex items-center gap-1">
-                    <i class="fa-solid fa-check text-[9px]"></i> {{ $completedRides }} Completed
-                </span>
-                <span class="text-red-600 font-semibold flex items-center gap-1">
-                    <i class="fa-solid fa-car-side text-[9px]"></i> {{ $activeRides }} Active
-                </span>
-            </div>
         </div>
 
         <!-- 4. Total Platform Volume -->
@@ -97,10 +75,6 @@
                 <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-amber-500 via-orange-600 to-red-600 text-white flex items-center justify-center text-base shadow-md shadow-red-600/20">
                     <i class="fa-solid fa-indian-rupee-sign"></i>
                 </div>
-            </div>
-            <div class="mt-4 pt-3 border-t border-amber-100/70 flex items-center justify-between text-[11px]">
-                <span class="text-slate-500 font-medium">Onboarding Fees:</span>
-                <span class="text-red-600 font-bold">₹{{ number_format($driverFeesCollected, 2) }}</span>
             </div>
         </div>
     </div>

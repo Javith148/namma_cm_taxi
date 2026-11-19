@@ -31,6 +31,28 @@ class RentalCarOption {
     this.driverPhone = '+919840123456',
   });
 
+  RentalCarOption copyWith({
+    int? dailyPrice,
+    String? carModel,
+    String? capacity,
+  }) {
+    return RentalCarOption(
+      id: id,
+      name: name,
+      nameTa: nameTa,
+      category: category,
+      categoryTa: categoryTa,
+      carModel: carModel ?? this.carModel,
+      capacity: capacity ?? this.capacity,
+      dailyPrice: dailyPrice ?? this.dailyPrice,
+      icon: icon,
+      tag: tag,
+      driverName: driverName,
+      vehicleNumber: vehicleNumber,
+      driverPhone: driverPhone,
+    );
+  }
+
   static List<RentalCarOption> get options => const [
     RentalCarOption(
       id: 'rent_hatchback',

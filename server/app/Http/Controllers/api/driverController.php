@@ -443,9 +443,11 @@ class driverController extends Controller
 
         if (!$driver) {
             return response()->json([
-                'status'  => false,
-                'message' => 'Driver not found or authorization token missing/expired.',
-            ], 404);
+                'status'          => false,
+                'account_status'  => 'deleted',
+                'account_deleted' => true,
+                'message'         => 'Driver account has been deleted by administrator.',
+            ], 200);
         }
 
         $freshToken = JwtService::generateDriverToken($driver, 30);
@@ -544,10 +546,11 @@ class driverController extends Controller
         }
 
         return response()->json([
-            'status'         => false,
-            'account_status' => 'pending',
-            'message'        => 'Driver status not found.',
-        ], 404);
+            'status'          => false,
+            'account_status'  => 'deleted',
+            'account_deleted' => true,
+            'message'         => 'Driver account has been deleted by administrator.',
+        ], 200);
     }
 
     /**
@@ -674,9 +677,11 @@ class driverController extends Controller
 
         if (!$driver) {
             return response()->json([
-                'status'  => false,
-                'message' => 'Driver not authenticated or phone/token missing.',
-            ], 401);
+                'status'          => false,
+                'account_status'  => 'deleted',
+                'account_deleted' => true,
+                'message'         => 'Driver account has been deleted by administrator.',
+            ], 200);
         }
 
         $lat = $request->input('lat', $request->input('latitude'));
@@ -739,9 +744,11 @@ class driverController extends Controller
 
         if (!$driver) {
             return response()->json([
-                'status'  => false,
-                'message' => 'Driver not authenticated or phone/token missing.',
-            ], 401);
+                'status'          => false,
+                'account_status'  => 'deleted',
+                'account_deleted' => true,
+                'message'         => 'Driver account has been deleted by administrator.',
+            ], 200);
         }
 
         $isOnline = filter_var($request->input('is_online'), FILTER_VALIDATE_BOOLEAN);

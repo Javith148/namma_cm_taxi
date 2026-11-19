@@ -5,8 +5,10 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_config.dart';
 import '../../core/localization/app_translations.dart';
+import '../../core/services/api_service.dart';
 import '../../core/services/storage_service.dart';
 import '../../models/ride_history_item.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/language_provider.dart';
 import '../../providers/navigation_provider.dart';
 import 'ai_chat_screen.dart';
@@ -50,10 +52,31 @@ class _SupportScreenState extends State<SupportScreen> {
   Future<void> _loadRecentTrip() async {
     try {
       final rides = await _storageService.getCompletedRides();
+      if (rides.isNotEmpty && mounted) {
+        setState(() {
+          _recentRide = rides.first;
+          _isLoadingRecentRide = false;
+        });
+        return;
+      }
+
+      // Live fallback from MySQL DB if local cache is empty
+      final auth = Provider.of<AuthProvider>(context, listen: false);
+      if (auth.displayPhone.isNotEmpty) {
+        final dbTrips = await ApiService.getUserRideHistory(auth.displayPhone);
+        if (dbTrips.isNotEmpty && mounted) {
+          final firstItem = RideHistoryItem.fromMap(dbTrips.first);
+          setState(() {
+            _recentRide = firstItem;
+            _isLoadingRecentRide = false;
+          });
+          return;
+        }
+      }
+
       if (mounted) {
         setState(() {
-          // First completed ride in history (most recent trip)
-          _recentRide = rides.isNotEmpty ? rides.first : null;
+          _recentRide = null;
           _isLoadingRecentRide = false;
         });
       }

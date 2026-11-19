@@ -100,16 +100,32 @@ class _DriverMatchDialogState extends State<DriverMatchDialog>
                         },
                       ),
                       Container(
-                        width: 70,
-                        height: 70,
+                        width: 76,
+                        height: 76,
+                        padding: const EdgeInsets.all(6),
                         decoration: const BoxDecoration(
                           shape: BoxShape.circle,
                           color: AppColors.primaryYellow,
                         ),
-                        child: const Icon(
-                          Icons.local_taxi_rounded,
-                          color: AppColors.secondaryRed,
-                          size: 36,
+                        child: Center(
+                          child: (rideProvider.selectedVehicle.imageAsset != null &&
+                                  rideProvider.selectedVehicle.imageAsset!.isNotEmpty)
+                              ? Image.asset(
+                                  rideProvider.selectedVehicle.imageAsset!,
+                                  width: 58,
+                                  height: 58,
+                                  fit: BoxFit.contain,
+                                  errorBuilder: (_, __, ___) => const Icon(
+                                    Icons.local_taxi_rounded,
+                                    color: AppColors.secondaryRed,
+                                    size: 36,
+                                  ),
+                                )
+                              : const Icon(
+                                  Icons.local_taxi_rounded,
+                                  color: AppColors.secondaryRed,
+                                  size: 36,
+                                ),
                         ),
                       ),
                     ],

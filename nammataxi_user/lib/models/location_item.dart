@@ -737,198 +737,399 @@ class LocationItem {
     return withDistances;
   }
 
-  /// Returns the exact Railway Junction / Central Railway Station for any city or GPS position
+  /// Master list of Railway Junctions & Main Railway Stations with verified real GPS coordinates
+  static const List<LocationItem> allTamilNaduJunctions = [
+    LocationItem(
+      id: 'cbe_junction',
+      title: 'Coimbatore Junction Railway Station',
+      subtitle: 'State Bank Road, Gopalapuram, Coimbatore - 641018',
+      distance: '',
+      icon: Icons.train_rounded,
+      latitude: 10.9982,
+      longitude: 76.9634,
+    ),
+    LocationItem(
+      id: 'cbe_north',
+      title: 'Coimbatore North Railway Station',
+      subtitle: 'Mettupalayam Road, Coimbatore North - 641043',
+      distance: '',
+      icon: Icons.train_rounded,
+      latitude: 11.0232,
+      longitude: 76.9536,
+    ),
+    LocationItem(
+      id: 'cbe_podanur',
+      title: 'Podanur Junction Railway Station',
+      subtitle: 'Railway Station Road, Podanur, Coimbatore - 641023',
+      distance: '',
+      icon: Icons.train_rounded,
+      latitude: 10.9632,
+      longitude: 76.9934,
+    ),
+    LocationItem(
+      id: 'tpr_railway',
+      title: 'Tiruppur Railway Station',
+      subtitle: 'Railway Station Road, Kumaran Road, Tiruppur - 641601',
+      distance: '',
+      icon: Icons.train_rounded,
+      latitude: 11.1118,
+      longitude: 77.3468,
+    ),
+    LocationItem(
+      id: 'erd_junction',
+      title: 'Erode Junction Railway Station',
+      subtitle: 'Mettur Road, Surampatti, Erode - 638002',
+      distance: '',
+      icon: Icons.train_rounded,
+      latitude: 11.3340,
+      longitude: 77.7280,
+    ),
+    LocationItem(
+      id: 'slm_junction',
+      title: 'Salem Junction Railway Station',
+      subtitle: 'Suramangalam Main Road, Salem - 636005',
+      distance: '',
+      icon: Icons.train_rounded,
+      latitude: 11.6700,
+      longitude: 78.1180,
+    ),
+    LocationItem(
+      id: 'chn_central',
+      title: 'Chennai Central Railway Station (MGR Central)',
+      subtitle: 'Kannappar Thidal, Periyamet, Chennai - 600003',
+      distance: '',
+      icon: Icons.train_rounded,
+      latitude: 13.0827,
+      longitude: 80.2707,
+    ),
+    LocationItem(
+      id: 'chn_egmore',
+      title: 'Chennai Egmore Railway Station',
+      subtitle: 'Gandhi Irwin Road, Egmore, Chennai - 600008',
+      distance: '',
+      icon: Icons.train_rounded,
+      latitude: 13.0784,
+      longitude: 80.2612,
+    ),
+    LocationItem(
+      id: 'chn_tambaram',
+      title: 'Tambaram Railway Station',
+      subtitle: 'GST Road, Tambaram, Chennai - 600045',
+      distance: '',
+      icon: Icons.train_rounded,
+      latitude: 12.9249,
+      longitude: 80.1172,
+    ),
+    LocationItem(
+      id: 'mdu_junction',
+      title: 'Madurai Junction Railway Station',
+      subtitle: 'Railway Feeder Road, Madurai - 625001',
+      distance: '',
+      icon: Icons.train_rounded,
+      latitude: 9.9252,
+      longitude: 78.1119,
+    ),
+    LocationItem(
+      id: 'try_junction',
+      title: 'Tiruchirappalli Junction Railway Station',
+      subtitle: 'Bharathiyar Salai, Sangillyandapuram, Tiruchirappalli - 620001',
+      distance: '',
+      icon: Icons.train_rounded,
+      latitude: 10.7933,
+      longitude: 78.6856,
+    ),
+    LocationItem(
+      id: 'ten_junction',
+      title: 'Tirunelveli Junction Railway Station',
+      subtitle: 'Railway Station Road, Tirunelveli - 627001',
+      distance: '',
+      icon: Icons.train_rounded,
+      latitude: 8.7300,
+      longitude: 77.7120,
+    ),
+    LocationItem(
+      id: 'vlr_katpadi',
+      title: 'Katpadi Junction Railway Station',
+      subtitle: 'Katpadi, Vellore - 632007',
+      distance: '',
+      icon: Icons.train_rounded,
+      latitude: 12.9730,
+      longitude: 79.1380,
+    ),
+    LocationItem(
+      id: 'dgl_junction',
+      title: 'Dindigul Junction Railway Station',
+      subtitle: 'Nagai Bypass Road, Dindigul - 624001',
+      distance: '',
+      icon: Icons.train_rounded,
+      latitude: 10.3644,
+      longitude: 77.9803,
+    ),
+    LocationItem(
+      id: 'karur_junction',
+      title: 'Karur Junction Railway Station',
+      subtitle: 'Railway Station Road, Karur - 639001',
+      distance: '',
+      icon: Icons.train_rounded,
+      latitude: 10.9575,
+      longitude: 78.0828,
+    ),
+    LocationItem(
+      id: 'thanjavur_junction',
+      title: 'Thanjavur Junction Railway Station',
+      subtitle: 'Railway Station Road, Thanjavur - 613001',
+      distance: '',
+      icon: Icons.train_rounded,
+      latitude: 10.7766,
+      longitude: 79.1360,
+    ),
+    LocationItem(
+      id: 'villupuram_junction',
+      title: 'Villupuram Junction Railway Station',
+      subtitle: 'Railway Station Road, Villupuram - 605602',
+      distance: '',
+      icon: Icons.train_rounded,
+      latitude: 11.9392,
+      longitude: 79.4975,
+    ),
+    LocationItem(
+      id: 'nagercoil_junction',
+      title: 'Nagercoil Junction Railway Station',
+      subtitle: 'Railway Station Road, Nagercoil - 629001',
+      distance: '',
+      icon: Icons.train_rounded,
+      latitude: 8.1783,
+      longitude: 77.4334,
+    ),
+    LocationItem(
+      id: 'pollachi_junction',
+      title: 'Pollachi Junction Railway Station',
+      subtitle: 'Railway Station Road, Pollachi - 642001',
+      distance: '',
+      icon: Icons.train_rounded,
+      latitude: 10.6625,
+      longitude: 77.0142,
+    ),
+    LocationItem(
+      id: 'mettupalayam_railway',
+      title: 'Mettupalayam Railway Station',
+      subtitle: 'Railway Station Road, Mettupalayam - 641301',
+      distance: '',
+      icon: Icons.train_rounded,
+      latitude: 11.2989,
+      longitude: 76.9458,
+    ),
+    LocationItem(
+      id: 'hosur_railway',
+      title: 'Hosur Railway Station',
+      subtitle: 'Station Road, Hosur - 635109',
+      distance: '',
+      icon: Icons.train_rounded,
+      latitude: 12.7236,
+      longitude: 77.8300,
+    ),
+    LocationItem(
+      id: 'cuddalore_junction',
+      title: 'Cuddalore Port Junction Railway Station',
+      subtitle: 'Cuddalore Port, Cuddalore - 607003',
+      distance: '',
+      icon: Icons.train_rounded,
+      latitude: 11.7453,
+      longitude: 79.7711,
+    ),
+    LocationItem(
+      id: 'kumbakonam_railway',
+      title: 'Kumbakonam Railway Station',
+      subtitle: 'Railway Station Road, Kumbakonam - 612001',
+      distance: '',
+      icon: Icons.train_rounded,
+      latitude: 10.9602,
+      longitude: 79.3845,
+    ),
+    LocationItem(
+      id: 'mayiladuthurai_junction',
+      title: 'Mayiladuthurai Junction Railway Station',
+      subtitle: 'Mayiladuthurai - 609001',
+      distance: '',
+      icon: Icons.train_rounded,
+      latitude: 11.0991,
+      longitude: 79.6436,
+    ),
+    LocationItem(
+      id: 'ooty_railway',
+      title: 'Udhagamandalam (Ooty) Railway Station',
+      subtitle: 'Ooty, Nilgiris - 643001',
+      distance: '',
+      icon: Icons.train_rounded,
+      latitude: 11.4086,
+      longitude: 76.6974,
+    ),
+    LocationItem(
+      id: 'palakkad_junction',
+      title: 'Palakkad Junction Railway Station (Olavakkode)',
+      subtitle: 'Railway Colony, Olavakkode, Palakkad - 678002',
+      distance: '',
+      icon: Icons.train_rounded,
+      latitude: 10.7937,
+      longitude: 76.6496,
+    ),
+  ];
+
+  /// Master list of Airports with verified real GPS coordinates
+  static const List<LocationItem> allTamilNaduAirports = [
+    LocationItem(
+      id: 'cbe_airport',
+      title: 'Coimbatore International Airport (CJB)',
+      subtitle: 'Airport Road, Civil Aerodrome Post, Peelamedu, Coimbatore - 641014',
+      distance: '',
+      icon: Icons.flight_takeoff_rounded,
+      latitude: 11.0300,
+      longitude: 77.0434,
+    ),
+    LocationItem(
+      id: 'chn_airport',
+      title: 'Chennai International Airport (MAA)',
+      subtitle: 'Grand Southern Trunk (GST) Road, Meenambakkam, Chennai - 600027',
+      distance: '',
+      icon: Icons.flight_takeoff_rounded,
+      latitude: 12.9941,
+      longitude: 80.1709,
+    ),
+    LocationItem(
+      id: 'try_airport',
+      title: 'Tiruchirappalli International Airport (TRZ)',
+      subtitle: 'Trichy-Pudukkottai National Highway, Trichy - 620007',
+      distance: '',
+      icon: Icons.flight_takeoff_rounded,
+      latitude: 10.7654,
+      longitude: 78.7097,
+    ),
+    LocationItem(
+      id: 'mdu_airport',
+      title: 'Madurai International Airport (IXM)',
+      subtitle: 'Airport Road, Avaniyapuram, Madurai - 625022',
+      distance: '',
+      icon: Icons.flight_takeoff_rounded,
+      latitude: 9.8345,
+      longitude: 78.0934,
+    ),
+    LocationItem(
+      id: 'slm_airport',
+      title: 'Salem Airport (SXV)',
+      subtitle: 'Salem-Bangalore Highway, Kamalapuram, Salem - 636309',
+      distance: '',
+      icon: Icons.flight_takeoff_rounded,
+      latitude: 11.7800,
+      longitude: 78.0650,
+    ),
+    LocationItem(
+      id: 'tcr_airport',
+      title: 'Tuticorin Airport (TCR)',
+      subtitle: 'Vagaikulam, Thoothukudi - 628103',
+      distance: '',
+      icon: Icons.flight_takeoff_rounded,
+      latitude: 8.7240,
+      longitude: 78.0260,
+    ),
+    LocationItem(
+      id: 'vlr_airport',
+      title: 'Vellore Airport (VLR)',
+      subtitle: 'Airport Road, Abdullapuram, Vellore - 632010',
+      distance: '',
+      icon: Icons.flight_takeoff_rounded,
+      latitude: 12.9090,
+      longitude: 79.0670,
+    ),
+    LocationItem(
+      id: 'blr_airport',
+      title: 'Kempegowda International Airport (BLR)',
+      subtitle: 'KIAL Road, Devanahalli, Bengaluru - 560300',
+      distance: '',
+      icon: Icons.flight_takeoff_rounded,
+      latitude: 13.1986,
+      longitude: 77.7066,
+    ),
+    LocationItem(
+      id: 'cok_airport',
+      title: 'Cochin International Airport (COK)',
+      subtitle: 'Nedumbassery, Kochi, Kerala - 683111',
+      distance: '',
+      icon: Icons.flight_takeoff_rounded,
+      latitude: 10.1518,
+      longitude: 76.3930,
+    ),
+    LocationItem(
+      id: 'ccj_airport',
+      title: 'Calicut International Airport (CCJ)',
+      subtitle: 'Karipur, Malappuram, Kerala - 673647',
+      distance: '',
+      icon: Icons.flight_takeoff_rounded,
+      latitude: 11.1367,
+      longitude: 75.9553,
+    ),
+  ];
+
+  /// Returns the exact nearest Railway Junction / Main Railway Station directly based on real GPS coordinates
   static LocationItem getJunctionForLocation({
     String? city,
     double? userLat,
     double? userLng,
   }) {
-    String key = normalizeCityKey(city);
     if (userLat != null && userLng != null) {
-      key = getCityKeyFromCoordinates(userLat, userLng, fallbackKey: key);
+      LocationItem? closest;
+      double minDistance = double.infinity;
+      for (final j in allTamilNaduJunctions) {
+        if (j.latitude == null || j.longitude == null) continue;
+        final dist = Geolocator.distanceBetween(userLat, userLng, j.latitude!, j.longitude!);
+        if (dist < minDistance) {
+          minDistance = dist;
+          closest = j;
+        }
+      }
+      if (closest != null) {
+        return closest;
+      }
     }
 
-    switch (key) {
-      case 'chennai':
-        return const LocationItem(
-          id: 'chn_central',
-          title: 'Chennai Central Railway Station',
-          subtitle: 'Puratchi Thalaivar Dr. M.G.R Central, Periyamet, Chennai',
-          distance: '',
-          icon: Icons.train_rounded,
-          latitude: 13.0827,
-          longitude: 80.2707,
-        );
-      case 'madurai':
-        return const LocationItem(
-          id: 'mdu_junction',
-          title: 'Madurai Junction Railway Station',
-          subtitle: 'Railway Feeder Road, Madurai',
-          distance: '',
-          icon: Icons.train_rounded,
-          latitude: 9.9252,
-          longitude: 78.1119,
-        );
-      case 'trichy':
-        return const LocationItem(
-          id: 'try_junction',
-          title: 'Tiruchirappalli Junction Railway Station',
-          subtitle: 'Bharathiyar Salai, Sangillyandapuram, Trichy',
-          distance: '',
-          icon: Icons.train_rounded,
-          latitude: 10.7933,
-          longitude: 78.6856,
-        );
-      case 'salem':
-        return const LocationItem(
-          id: 'slm_junction',
-          title: 'Salem Junction Railway Station',
-          subtitle: 'Suramangalam, Salem',
-          distance: '',
-          icon: Icons.train_rounded,
-          latitude: 11.6700,
-          longitude: 78.1180,
-        );
-      case 'tirunelveli':
-        return const LocationItem(
-          id: 'ten_junction',
-          title: 'Tirunelveli Junction Railway Station',
-          subtitle: 'Railway Station Road, Tirunelveli',
-          distance: '',
-          icon: Icons.train_rounded,
-          latitude: 8.7300,
-          longitude: 77.7120,
-        );
-      case 'vellore':
-        return const LocationItem(
-          id: 'vlr_katpadi',
-          title: 'Katpadi Junction Railway Station',
-          subtitle: 'Katpadi, Vellore',
-          distance: '',
-          icon: Icons.train_rounded,
-          latitude: 12.9730,
-          longitude: 79.1380,
-        );
-      case 'tiruppur':
-        return const LocationItem(
-          id: 'tpr_railway',
-          title: 'Tiruppur Railway Station',
-          subtitle: 'Kumaran Road, Tiruppur',
-          distance: '',
-          icon: Icons.train_rounded,
-          latitude: 11.1110,
-          longitude: 77.3470,
-        );
-      case 'erode':
-        return const LocationItem(
-          id: 'erd_junction',
-          title: 'Erode Junction Railway Station',
-          subtitle: 'Mettur Road, Erode',
-          distance: '',
-          icon: Icons.train_rounded,
-          latitude: 11.3340,
-          longitude: 77.7280,
-        );
-      case 'coimbatore':
-      default:
-        return const LocationItem(
-          id: 'cbe_junction',
-          title: 'Coimbatore Junction Railway Station',
-          subtitle: 'Gopalapuram, Coimbatore',
-          distance: '',
-          icon: Icons.train_rounded,
-          latitude: 11.0016,
-          longitude: 76.9665,
-        );
+    final key = normalizeCityKey(city);
+    for (final j in allTamilNaduJunctions) {
+      final subLower = j.subtitle.toLowerCase();
+      final titleLower = j.title.toLowerCase();
+      if (subLower.contains(key) || titleLower.contains(key)) {
+        return j;
+      }
     }
+    return allTamilNaduJunctions.first;
   }
 
-  /// Returns the exact Airport for any city or GPS position
+  /// Returns the exact nearest Airport directly based on real GPS coordinates
   static LocationItem getAirportForLocation({
     String? city,
     double? userLat,
     double? userLng,
   }) {
-    String key = normalizeCityKey(city);
     if (userLat != null && userLng != null) {
-      key = getCityKeyFromCoordinates(userLat, userLng, fallbackKey: key);
+      LocationItem? closest;
+      double minDistance = double.infinity;
+      for (final a in allTamilNaduAirports) {
+        if (a.latitude == null || a.longitude == null) continue;
+        final dist = Geolocator.distanceBetween(userLat, userLng, a.latitude!, a.longitude!);
+        if (dist < minDistance) {
+          minDistance = dist;
+          closest = a;
+        }
+      }
+      if (closest != null) {
+        return closest;
+      }
     }
 
-    switch (key) {
-      case 'chennai':
-        return const LocationItem(
-          id: 'chn_airport',
-          title: 'Chennai International Airport (MAA)',
-          subtitle: 'GST Road, Meenambakkam, Chennai',
-          distance: '',
-          icon: Icons.flight_takeoff_rounded,
-          latitude: 12.9941,
-          longitude: 80.1709,
-        );
-      case 'madurai':
-        return const LocationItem(
-          id: 'mdu_airport',
-          title: 'Madurai International Airport (IXM)',
-          subtitle: 'Airport Road, Avaniyapuram, Madurai',
-          distance: '',
-          icon: Icons.flight_takeoff_rounded,
-          latitude: 9.8345,
-          longitude: 78.0934,
-        );
-      case 'trichy':
-        return const LocationItem(
-          id: 'try_airport',
-          title: 'Trichy International Airport (TRZ)',
-          subtitle: 'Old Tanjore Road, Trichy',
-          distance: '',
-          icon: Icons.flight_takeoff_rounded,
-          latitude: 10.7654,
-          longitude: 78.7097,
-        );
-      case 'salem':
-        return const LocationItem(
-          id: 'slm_airport',
-          title: 'Salem Airport (SXV)',
-          subtitle: 'Kamalapuram, Salem',
-          distance: '',
-          icon: Icons.flight_takeoff_rounded,
-          latitude: 11.7800,
-          longitude: 78.0650,
-        );
-      case 'tirunelveli':
-        return const LocationItem(
-          id: 'ten_airport',
-          title: 'Tuticorin / Thoothukudi Airport (TCR)',
-          subtitle: 'Vagaikulam, Thoothukudi, near Tirunelveli',
-          distance: '',
-          icon: Icons.flight_takeoff_rounded,
-          latitude: 8.7240,
-          longitude: 78.0260,
-        );
-      case 'vellore':
-        return const LocationItem(
-          id: 'vlr_airport',
-          title: 'Vellore Airport (VLR)',
-          subtitle: 'Abdullapuram, Vellore',
-          distance: '',
-          icon: Icons.flight_takeoff_rounded,
-          latitude: 12.9090,
-          longitude: 79.0670,
-        );
-      case 'tiruppur':
-      case 'erode':
-      case 'coimbatore':
-      default:
-        return const LocationItem(
-          id: 'cbe_airport',
-          title: 'Coimbatore International Airport (CJB)',
-          subtitle: 'Civil Aerodrome Post, Peelamedu, Coimbatore',
-          distance: '',
-          icon: Icons.flight_takeoff_rounded,
-          latitude: 11.0300,
-          longitude: 77.0434,
-        );
-    }
+    final key = normalizeCityKey(city);
+    if (key == 'chennai') return allTamilNaduAirports[1];
+    if (key == 'trichy') return allTamilNaduAirports[2];
+    if (key == 'madurai') return allTamilNaduAirports[3];
+    if (key == 'salem') return allTamilNaduAirports[4];
+    return allTamilNaduAirports.first; // Coimbatore
   }
 
   /// Popular drop destinations strictly within a 10 km radius of the pickup location

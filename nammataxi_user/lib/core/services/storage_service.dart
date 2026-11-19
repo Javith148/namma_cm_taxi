@@ -37,16 +37,53 @@ class StorageService {
     return token != null && token.isNotEmpty;
   }
 
-  /// No user profile data is saved to local storage/SharedPreferences.
-  /// All user data is stored and retrieved strictly from MySQL Database.
   Future<void> saveUser(UserModel user) async {
-    // Disk persistence of user credentials removed!
-    // Stored strictly in-memory during active session.
+    _memoryStore[_keyUserName] = user.name;
+    _memoryStore[_keyUserPhone] = user.phoneNumber;
+    _memoryStore[_keyUserEmail] = user.email;
+    _memoryStore[_keyUserGender] = user.gender;
+    _memoryStore[_keyUserDob] = user.dob;
+    _memoryStore[_keyIsLoggedIn] = true;
+
+    try {
+      final prefs = await _getPrefs();
+      if (prefs != null) {
+        await prefs.setString(_keyUserName, user.name);
+        await prefs.setString(_keyUserPhone, user.phoneNumber);
+        if (user.email != null && user.email!.isNotEmpty) {
+          await prefs.setString(_keyUserEmail, user.email!);
+        } else {
+          await prefs.remove(_keyUserEmail);
+        }
+        await prefs.setString(_keyUserGender, user.gender);
+        await prefs.setString(_keyUserDob, user.dob);
+        await prefs.setBool(_keyIsLoggedIn, true);
+      }
+    } catch (e) {
+      debugPrint('saveUser disk error: $e');
+    }
   }
 
   Future<UserModel?> getUser() async {
-    // Disk reading of user credentials removed.
-    // User profile is fetched live from MySQL Database via /api/profile.
+    try {
+      final prefs = await _getPrefs();
+      final phone = prefs?.getString(_keyUserPhone) ?? _memoryStore[_keyUserPhone];
+      if (phone != null && phone.isNotEmpty) {
+        final name = prefs?.getString(_keyUserName) ?? _memoryStore[_keyUserName] ?? 'User';
+        final email = prefs?.getString(_keyUserEmail) ?? _memoryStore[_keyUserEmail];
+        final gender = prefs?.getString(_keyUserGender) ?? _memoryStore[_keyUserGender] ?? 'Not specified';
+        final dob = prefs?.getString(_keyUserDob) ?? _memoryStore[_keyUserDob] ?? '';
+        return UserModel(
+          name: name,
+          phoneNumber: phone,
+          email: email,
+          gender: gender,
+          dob: dob,
+        );
+      }
+    } catch (e) {
+      debugPrint('getUser disk error: $e');
+    }
     return null;
   }
 

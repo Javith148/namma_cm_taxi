@@ -1,12 +1,13 @@
-import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
+import '../../core/localization/language_selector_sheet.dart';
 import '../../core/services/notification_service.dart';
+import '../../core/services/sim_verification_service.dart';
 import '../../providers/auth_provider.dart';
-import 'driver_otp_screen.dart';
+import '../main_layout_screen.dart';
 import 'driver_registration_screen.dart';
 
 class DriverLoginScreen extends StatefulWidget {
@@ -20,6 +21,7 @@ class _DriverLoginScreenState extends State<DriverLoginScreen> {
   final _formKey = GlobalKey<FormState>();
   final _phoneController = TextEditingController();
   bool _isLoading = false;
+  String? _loginErrorBanner;
 
   @override
   void dispose() {
@@ -27,7 +29,7 @@ class _DriverLoginScreenState extends State<DriverLoginScreen> {
     super.dispose();
   }
 
-  void _handleSendOtp() async {
+  Future<void> _handleLogin() async {
     if (!_formKey.currentState!.validate()) return;
 
     final rawInput = _phoneController.text.trim();
@@ -36,74 +38,79 @@ class _DriverLoginScreenState extends State<DriverLoginScreen> {
         ? digitsOnly.substring(digitsOnly.length - 10)
         : digitsOnly;
 
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _loginErrorBanner = null;
+    });
 
     try {
-      // Call backend API via Dio to verify if driver is registered in DB
+      // 1. Device SIM Card Verification
+      final simCheck = await SimVerificationService.verifyPhoneNumber(phone);
+      if (simCheck['verified'] == false) {
+        if (!mounted) return;
+        setState(() {
+          _isLoading = false;
+          _loginErrorBanner = simCheck['message']?.toString() ??
+              'Active SIM card does not match the entered mobile number. Please log in using the SIM number inserted in this device.';
+        });
+        return;
+      }
+
+      // 2. Direct Driver Authentication (JWT Token)
       final auth = Provider.of<AuthProvider>(context, listen: false);
       final result = await auth.login(phone: phone);
 
       if (!mounted) return;
       setState(() => _isLoading = false);
 
-      // If driver is genuinely NOT registered in database (HTTP 404)
+      // If driver is not registered in database
       if (result['isNewDriver'] == true) {
-        final msg = result['message']?.toString() ?? 'This mobile number is not registered.';
+        final msg = result['message']?.toString() ??
+            'This mobile number is not registered. Please register as a driver partner.';
+        setState(() {
+          _loginErrorBanner = msg;
+        });
         _showNotRegisteredDialog(phone, msg);
         return;
       }
 
-      // If generic network failure occurred
+      // If error
       if (result['success'] != true) {
         final msg = result['message']?.toString() ?? 'Connection error. Please try again.';
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(msg),
-            backgroundColor: AppColors.secondaryRed,
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
+        setState(() {
+          _loginErrorBanner = msg;
+        });
         return;
       }
 
-      final random = Random();
-      final generatedOtp = (1000 + random.nextInt(9000)).toString();
-
-      // 🚀 Send Real Heads-Up Push Notification with OTP for Driver (never block UI)
+      // 3. Trigger Login Push Notification (Strictly NO SnackBar)
       try {
-        await NotificationService.instance
-            .sendOtpPushNotification(
-              otp: generatedOtp,
-              phone: phone,
-              appName: 'Namma Driver',
-            )
-            .timeout(const Duration(seconds: 2));
+        await NotificationService.instance.showPushBanner(
+          title: '🚕 Login Successful!',
+          body: 'Welcome back to Namma CM Driver Partner! You are now logged in.',
+          payload: 'LOGIN_SUCCESS',
+        );
       } catch (_) {}
 
       if (!mounted) return;
 
-      Navigator.of(context).push(
+      // 4. Navigate Directly to Main Screen (OTP Removed)
+      Navigator.of(context).pushAndRemoveUntil(
         PageRouteBuilder(
-          transitionDuration: const Duration(milliseconds: 300),
+          transitionDuration: const Duration(milliseconds: 350),
           pageBuilder: (_, animation, secondaryAnimation) => FadeTransition(
             opacity: animation,
-            child: DriverOtpScreen(
-              phone: phone,
-              generatedOtp: generatedOtp,
-            ),
+            child: const MainLayoutScreen(),
           ),
         ),
+        (route) => false,
       );
     } catch (e) {
       if (mounted) {
-        setState(() => _isLoading = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Login error: $e'),
-            backgroundColor: AppColors.secondaryRed,
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
+        setState(() {
+          _isLoading = false;
+          _loginErrorBanner = 'Login error: $e';
+        });
       }
     } finally {
       if (mounted && _isLoading) {
@@ -134,7 +141,7 @@ class _DriverLoginScreenState extends State<DriverLoginScreen> {
             const SizedBox(width: 12),
             Expanded(
               child: Text(
-                'Not Registered',
+                'Account Not Registered',
                 style: GoogleFonts.poppins(
                   fontWeight: FontWeight.w700,
                   fontSize: 18,
@@ -145,7 +152,7 @@ class _DriverLoginScreenState extends State<DriverLoginScreen> {
           ],
         ),
         content: Text(
-          '$message\n\nPlease complete driver partner registration to get onboarded.',
+          '$message\n\nJoin as a verified Namma CM Driver Partner to receive instant bookings and 100% direct income.',
           style: GoogleFonts.inter(fontSize: 13, color: AppColors.textSecondary, height: 1.4),
         ),
         actions: [
@@ -155,8 +162,8 @@ class _DriverLoginScreenState extends State<DriverLoginScreen> {
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.primaryYellow,
-              foregroundColor: Colors.black,
+              backgroundColor: const Color(0xFFDC2626),
+              foregroundColor: Colors.white,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
             ),
             onPressed: () {
@@ -168,7 +175,7 @@ class _DriverLoginScreenState extends State<DriverLoginScreen> {
               );
             },
             child: Text(
-              'Register Now',
+              'Register',
               style: GoogleFonts.poppins(fontWeight: FontWeight.w700),
             ),
           ),
@@ -181,27 +188,25 @@ class _DriverLoginScreenState extends State<DriverLoginScreen> {
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
     final screenWidth = media.size.width;
-    final screenHeight = media.size.height;
     final isTablet = screenWidth > 600;
     final hPadding = isTablet ? 40.0 : 20.0;
-    final topPadding = media.padding.top + 24.0;
-    final iconSize = isTablet ? 84.0 : 76.0;
+    final topPadding = media.padding.top + 12.0;
 
     return Scaffold(
       backgroundColor: AppColors.background,
       body: SingleChildScrollView(
         child: Column(
           children: [
-            // Top Yellow Gradient Header with MediaQuery Responsive Spacing
+            // Top Yellow Gradient Header
             Container(
               width: double.infinity,
-              padding: EdgeInsets.fromLTRB(hPadding, topPadding, hPadding, 32),
+              padding: EdgeInsets.fromLTRB(hPadding, topPadding, hPadding, 30),
               decoration: const BoxDecoration(
                 gradient: LinearGradient(
                   colors: [
-                    Color(0xFFFFC107),
-                    Color(0xFFFFB300),
-                    Color(0xFFFFA000),
+                    Color(0xFFFFC107), // Vibrant Taxi Yellow
+                    Color(0xFFFFB300), // Iconic Taxi Amber
+                    Color(0xFFFFA000), // Deep Golden Yellow
                   ],
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
@@ -212,64 +217,62 @@ class _DriverLoginScreenState extends State<DriverLoginScreen> {
               ),
               child: Column(
                 children: [
-                  Container(
-                    width: iconSize,
-                    height: iconSize,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: AppColors.white,
-                      border: Border.all(
-                        color: AppColors.secondaryRed,
-                        width: 3,
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.12),
-                          blurRadius: 12,
-                          offset: const Offset(0, 4),
+                  // Top Row with Language Selector in Top Right
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const SizedBox(width: 40),
+                      // Top Right Language Switcher
+                      const LanguageSelectorButton(),
+                    ],
+                  ),
+
+                  const SizedBox(height: 12),
+
+                  // Header Brand Text: "NAMMA CM" (Red) + "DRIVER" (Dark)
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        'NAMMA CM ',
+                        style: GoogleFonts.poppins(
+                          fontSize: 26,
+                          fontWeight: FontWeight.w900,
+                          color: AppColors.secondaryRed,
+                          letterSpacing: 1.5,
                         ),
-                      ],
-                    ),
-                    child: Center(
-                      child: Icon(
-                        Icons.drive_eta_rounded,
-                        size: isTablet ? 46 : 40,
-                        color: AppColors.secondaryRed,
                       ),
-                    ),
+                      Text(
+                        'DRIVER',
+                        style: GoogleFonts.poppins(
+                          fontSize: 26,
+                          fontWeight: FontWeight.w900,
+                          color: AppColors.textPrimary,
+                          letterSpacing: 1.5,
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 16),
-                  Text(
-                    'NAMMA CM DRIVER',
-                    style: GoogleFonts.poppins(
-                      fontSize: isTablet ? 26 : 22,
-                      fontWeight: FontWeight.w900,
-                      color: AppColors.textPrimary,
-                      letterSpacing: 1.5,
-                    ),
-                  ),
+
                   const SizedBox(height: 4),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: AppColors.white.withValues(alpha: 0.4),
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: Text(
-                      'Driver Partner Portal',
-                      style: GoogleFonts.inter(
-                        fontSize: isTablet ? 14 : 13,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.secondaryRedDark,
-                      ),
+
+                  Text(
+                    'Welcome Driver Partner!',
+                    style: GoogleFonts.poppins(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary,
                     ),
                   ),
-                  const SizedBox(height: 6),
+
+                  const SizedBox(height: 4),
+
                   Text(
-                    'Drive with Pride • 100% Fare to Driver',
+                    'Tamil Nadu\'s Trusted Driver Partner App • 100% Direct Earnings',
+                    textAlign: TextAlign.center,
                     style: GoogleFonts.inter(
-                      fontSize: isTablet ? 13 : 12,
-                      fontWeight: FontWeight.w600,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
                       color: Colors.black87,
                     ),
                   ),
@@ -282,153 +285,256 @@ class _DriverLoginScreenState extends State<DriverLoginScreen> {
             // Form Card
             Padding(
               padding: EdgeInsets.symmetric(horizontal: hPadding),
-              child: Card(
-                elevation: 0,
-                color: AppColors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(20),
-                  side: const BorderSide(color: AppColors.border, width: 1),
+              child: Container(
+                padding: const EdgeInsets.all(24),
+                decoration: BoxDecoration(
+                  color: AppColors.white,
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(color: AppColors.border),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.04),
+                      blurRadius: 15,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
                 ),
-                child: Padding(
-                  padding: EdgeInsets.all(isTablet ? 28 : 22),
-                  child: Form(
-                    key: _formKey,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Driver Login',
-                          style: GoogleFonts.poppins(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.textPrimary,
-                          ),
+                child: Form(
+                  key: _formKey,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Sign In',
+                        style: GoogleFonts.poppins(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.textPrimary,
                         ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Enter your registered mobile number to receive OTP',
-                          style: GoogleFonts.inter(
-                            fontSize: 12,
-                            color: AppColors.textSecondary,
-                          ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Enter your registered mobile number',
+                        style: GoogleFonts.inter(
+                          fontSize: 12,
+                          color: AppColors.textSecondary,
                         ),
+                      ),
 
-                        const SizedBox(height: 22),
+                      const SizedBox(height: 20),
 
-                        // Phone Field
-                        Text(
-                          'Mobile Number',
-                          style: GoogleFonts.inter(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.textPrimary,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        TextFormField(
-                          controller: _phoneController,
-                          keyboardType: TextInputType.phone,
-                          inputFormatters: [
-                            FilteringTextInputFormatter.allow(RegExp(r'[0-9\s+]')),
-                            LengthLimitingTextInputFormatter(13),
-                          ],
-                          decoration: InputDecoration(
-                            hintText: 'Enter your mobile number',
-                            prefixIcon: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 12),
-                              alignment: Alignment.centerLeft,
-                              width: 60,
-                              child: Text(
-                                '+91',
-                                style: GoogleFonts.inter(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.textPrimary,
-                                ),
-                              ),
-                            ),
-                          ),
-                          validator: (value) {
-                            if (value == null || value.trim().isEmpty) {
-                              return 'Please enter your mobile number';
-                            }
-                            final digitsOnly = value.replaceAll(RegExp(r'\D'), '');
-                            if (digitsOnly.length < 10) {
-                              return 'Enter valid 10-digit mobile number';
-                            }
-                            return null;
-                          },
-                        ),
-
-                        const SizedBox(height: 24),
-
-                        // Send OTP Button
-                        SizedBox(
+                      // Warning Banner when Account Not Found / SIM Mismatch / Error
+                      if (_loginErrorBanner != null) ...[
+                        Container(
                           width: double.infinity,
-                          height: 52,
-                          child: ElevatedButton(
-                            onPressed: _isLoading ? null : _handleSendOtp,
-                            child: _isLoading
-                                ? const SizedBox(
-                                    width: 24,
-                                    height: 24,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2.5,
-                                      color: Colors.black,
-                                    ),
-                                  )
-                                : Row(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      Text(
-                                        'Get OTP & Login',
-                                        style: GoogleFonts.poppins(
-                                          fontSize: 15,
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      const Icon(Icons.arrow_forward_rounded, size: 18),
-                                    ],
-                                  ),
-                          ),
-                        ),
-
-                        const SizedBox(height: 20),
-
-                        // Register prompt
-                        Center(
-                          child: TextButton(
-                            onPressed: () {
-                              Navigator.of(context).push(
-                                MaterialPageRoute(
-                                  builder: (_) => const DriverRegistrationScreen(),
-                                ),
-                              );
-                            },
-                            child: RichText(
-                              text: TextSpan(
-                                text: 'New Driver Partner? ',
-                                style: GoogleFonts.inter(
-                                  fontSize: 13,
-                                  color: AppColors.textSecondary,
-                                ),
-                                children: [
-                                  TextSpan(
-                                    text: 'Register Here',
-                                    style: GoogleFonts.inter(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w700,
-                                      color: AppColors.secondaryRed,
-                                    ),
-                                  ),
-                                ],
-                              ),
+                          margin: const EdgeInsets.only(bottom: 18),
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFFEBEE),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: AppColors.secondaryRed,
+                              width: 1.5,
                             ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: AppColors.secondaryRed.withValues(alpha: 0.08),
+                                blurRadius: 10,
+                                offset: const Offset(0, 3),
+                              ),
+                            ],
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Icon(
+                                Icons.error_outline_rounded,
+                                color: AppColors.secondaryRed,
+                                size: 20,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  _loginErrorBanner!,
+                                  style: GoogleFonts.inter(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.secondaryRedDark,
+                                    height: 1.35,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],
-                    ),
+
+                      // Mobile Number Label
+                      Text(
+                        'Mobile Number',
+                        style: GoogleFonts.inter(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+
+                      // Mobile Number Field with strictly 'Enter your number' placeholder
+                      TextFormField(
+                        controller: _phoneController,
+                        keyboardType: TextInputType.phone,
+                        inputFormatters: [
+                          FilteringTextInputFormatter.allow(RegExp(r'[0-9\s+]')),
+                          LengthLimitingTextInputFormatter(13),
+                        ],
+                        style: GoogleFonts.inter(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.textPrimary,
+                        ),
+                        decoration: InputDecoration(
+                          hintText: 'Enter your number',
+                          hintStyle: GoogleFonts.inter(
+                            fontSize: 14,
+                            color: AppColors.textMuted,
+                          ),
+                          filled: true,
+                          fillColor: const Color(0xFFF8FAFC),
+                          prefixIcon: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            margin: const EdgeInsets.only(right: 8),
+                            decoration: const BoxDecoration(
+                              border: Border(
+                                right: BorderSide(color: Color(0xFFE2E8F0), width: 1.5),
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Text('🇮🇳', style: TextStyle(fontSize: 18)),
+                                const SizedBox(width: 6),
+                                Text(
+                                  '+91',
+                                  style: GoogleFonts.inter(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.textPrimary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            borderSide: const BorderSide(color: AppColors.secondaryRed, width: 2),
+                          ),
+                        ),
+                        validator: (value) {
+                          if (value == null || value.trim().isEmpty) {
+                            return 'Please enter your mobile number';
+                          }
+                          final digitsOnly = value.replaceAll(RegExp(r'\D'), '');
+                          if (digitsOnly.length < 10) {
+                            return 'Please enter a valid 10-digit mobile number';
+                          }
+                          return null;
+                        },
+                      ),
+
+                      const SizedBox(height: 24),
+
+                      // Glowing Red Gradient CTA Button strictly labelled "Login"
+                      Container(
+                        width: double.infinity,
+                        height: 52,
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            colors: [Color(0xFFDC2626), Color(0xFFB91C1C)],
+                            begin: Alignment.centerLeft,
+                            end: Alignment.centerRight,
+                          ),
+                          borderRadius: BorderRadius.circular(16),
+                          boxShadow: [
+                            BoxShadow(
+                              color: const Color(0xFFDC2626).withOpacity(0.35),
+                              blurRadius: 14,
+                              offset: const Offset(0, 5),
+                            ),
+                          ],
+                        ),
+                        child: ElevatedButton(
+                          onPressed: _isLoading ? null : _handleLogin,
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors.transparent,
+                            shadowColor: Colors.transparent,
+                            foregroundColor: Colors.white,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                          ),
+                          child: _isLoading
+                              ? const SizedBox(
+                                  width: 24,
+                                  height: 24,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2.5,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : Text(
+                                  'Login',
+                                  style: GoogleFonts.poppins(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w700,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                        ),
+                      ),
+
+                      const SizedBox(height: 20),
+
+                      // Register Link strictly labelled "Register"
+                      Center(
+                        child: TextButton(
+                          onPressed: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => const DriverRegistrationScreen(),
+                              ),
+                            );
+                          },
+                          child: RichText(
+                            text: TextSpan(
+                              text: 'New to Namma Taxi? ',
+                              style: GoogleFonts.inter(
+                                fontSize: 13,
+                                color: AppColors.textSecondary,
+                              ),
+                              children: [
+                                TextSpan(
+                                  text: 'Register',
+                                  style: GoogleFonts.inter(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.secondaryRed,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -436,7 +542,7 @@ class _DriverLoginScreenState extends State<DriverLoginScreen> {
 
             const SizedBox(height: 24),
 
-            // Welfare & Feature Highlights
+            // Feature Highlights
             Padding(
               padding: EdgeInsets.symmetric(horizontal: hPadding),
               child: Row(
@@ -445,7 +551,7 @@ class _DriverLoginScreenState extends State<DriverLoginScreen> {
                   const SizedBox(width: 8),
                   _buildBenefitPill(Icons.flash_on_rounded, 'Instant Payout'),
                   const SizedBox(width: 8),
-                  _buildBenefitPill(Icons.verified_user_rounded, 'CM Welfare'),
+                  _buildBenefitPill(Icons.support_agent_rounded, '24/7 Support'),
                 ],
               ),
             ),
@@ -460,23 +566,38 @@ class _DriverLoginScreenState extends State<DriverLoginScreen> {
   Widget _buildBenefitPill(IconData icon, String label) {
     return Expanded(
       child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
+        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
         decoration: BoxDecoration(
           color: AppColors.white,
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(16),
           border: Border.all(color: AppColors.border),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withOpacity(0.02),
+              blurRadius: 6,
+              offset: const Offset(0, 2),
+            ),
+          ],
         ),
         child: Column(
           children: [
-            Icon(icon, size: 18, color: AppColors.secondaryRed),
-            const SizedBox(height: 4),
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: const BoxDecoration(
+                color: Color(0xFFFEF2F2),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(icon, size: 20, color: AppColors.secondaryRed),
+            ),
+            const SizedBox(height: 6),
             Text(
               label,
               textAlign: TextAlign.center,
               style: GoogleFonts.inter(
-                fontSize: 10,
+                fontSize: 11,
                 fontWeight: FontWeight.w700,
                 color: AppColors.textPrimary,
+                height: 1.25,
               ),
             ),
           ],

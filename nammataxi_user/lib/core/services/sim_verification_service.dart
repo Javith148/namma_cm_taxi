@@ -110,8 +110,8 @@ class SimVerificationService {
       isMatched: false,
       deviceNumbers: deviceNumbers,
       errorMessage: isTamil
-          ? 'இந்த மொபைல் எண் ($enteredPhone) உங்கள் போனில் உள்ள சிம் கார்டுடன் பொருந்தவில்லை! உங்கள் போனில் உள்ள சிம் கார்டு எண்ணை மட்டுமே பயன்படுத்த முடியும்.'
-          : 'The entered number ($enteredPhone) does not match the SIM card in this device. Please enter the number from this phone.',
+          ? 'உள்ளிட்ட மொபைல் எண் உங்கள் போனில் உள்ள சிம் கார்டுடன் பொருந்தவில்லை! உங்கள் போனில் உள்ள சிம் கார்டு எண்ணை மட்டுமே பயன்படுத்த முடியும்.'
+          : 'The entered mobile number does not match the SIM card in this device. Please enter the number from this phone.',
     );
   }
 }

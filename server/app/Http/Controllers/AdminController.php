@@ -7,6 +7,7 @@ use App\Models\NammaDriverRegister;
 use App\Models\NammaUserRegister;
 use App\Models\NammaRide;
 use App\Models\NammaFare;
+use App\Models\NammaRentalFare;
 use App\Models\NammaPromotion;
 use App\Services\JwtService;
 use Illuminate\Http\Request;
@@ -170,6 +171,11 @@ class AdminController extends Controller
      */
     public function storeAdmin(Request $request)
     {
+        $currentAdmin = $this->getAuthenticatedAdmin();
+        if ($currentAdmin && !$currentAdmin->canAction('admins')) {
+            return redirect()->back()->with('error', 'Action Restricted: You have view-only access to Admin Management.');
+        }
+
         $request->validate([
             'name' => 'required|string|max:100',
             'email' => 'required|email|unique:namma_admins,email',
@@ -179,12 +185,18 @@ class AdminController extends Controller
             'status' => 'required|in:active,inactive',
         ]);
 
+        $permissions = $request->input('permissions', []);
+        if ($request->role === 'super_admin') {
+            $permissions = ['rides', 'drivers', 'users', 'fares', 'banners', 'notifications', 'promotions', 'admins'];
+        }
+
         NammaAdmin::create([
             'name' => trim($request->name),
             'email' => trim($request->email),
             'phone' => trim($request->phone),
             'password' => Hash::make($request->password),
             'role' => $request->role,
+            'permissions' => $permissions,
             'status' => $request->status,
         ]);
 
@@ -196,6 +208,11 @@ class AdminController extends Controller
      */
     public function updateAdmin(Request $request, $id)
     {
+        $currentAdmin = $this->getAuthenticatedAdmin();
+        if ($currentAdmin && !$currentAdmin->canAction('admins')) {
+            return redirect()->back()->with('error', 'Action Restricted: You have view-only access to Admin Management.');
+        }
+
         $request->validate([
             'name' => 'required|string|max:100',
             'email' => "required|email|unique:namma_admins,email,{$id}",
@@ -205,11 +222,18 @@ class AdminController extends Controller
         ]);
 
         $admin = NammaAdmin::findOrFail($id);
+
+        $permissions = $request->input('permissions', []);
+        if ($request->role === 'super_admin') {
+            $permissions = ['rides', 'drivers', 'users', 'fares', 'banners', 'notifications', 'promotions', 'admins'];
+        }
+
         $data = [
             'name' => trim($request->name),
             'email' => trim($request->email),
             'phone' => trim($request->phone),
             'role' => $request->role,
+            'permissions' => $permissions,
             'status' => $request->status,
         ];
 
@@ -227,6 +251,11 @@ class AdminController extends Controller
      */
     public function deleteAdmin($id)
     {
+        $currentAdmin = $this->getAuthenticatedAdmin();
+        if ($currentAdmin && !$currentAdmin->canAction('admins')) {
+            return redirect()->back()->with('error', 'Action Restricted: You have view-only access to Admin Management.');
+        }
+
         $admin = NammaAdmin::findOrFail($id);
         if ($admin->id === session('admin_id')) {
             return redirect()->back()->with('error', 'You cannot delete your own active admin account.');
@@ -546,6 +575,26 @@ class AdminController extends Controller
     {
         $driver = NammaDriverRegister::findOrFail($id);
         $driverId = $driver->driver_id;
+        $driverPhone = $driver->phone;
+
+        // Cancel any pending or ongoing rides assigned to this driver
+        NammaRide::where('driver_id', $driverId)
+            ->orWhere('driver_id', (string)$id)
+            ->whereIn('status', ['searching', 'accepted', 'arrived', 'started'])
+            ->update([
+                'status' => 'cancelled',
+                'cancellation_reason' => 'Driver account deleted by administrator.',
+            ]);
+
+        // Cache deleted driver identifier for fast real-time logout checks
+        \Illuminate\Support\Facades\Cache::put("deleted_driver_{$driverId}", true, now()->addDays(7));
+        \Illuminate\Support\Facades\Cache::put("deleted_driver_id_{$id}", true, now()->addDays(7));
+        if (!empty($driverPhone)) {
+            $digits = preg_replace('/\D/', '', $driverPhone);
+            $last10 = strlen($digits) >= 10 ? substr($digits, -10) : $digits;
+            \Illuminate\Support\Facades\Cache::put("deleted_driver_phone_{$last10}", true, now()->addDays(7));
+        }
+
         $driver->delete();
 
         return redirect()->back()->with('success', "Driver {$driverId} removed permanently.");
@@ -633,20 +682,26 @@ class AdminController extends Controller
     }
 
     /**
-     * Fare & Pricing Management
+     * Fare & Pricing Management (City Tiers + Car Rentals)
      */
     public function fares()
     {
         $currentAdmin = $this->getAuthenticatedAdmin();
         $fares = NammaFare::all();
-        return view('admin.fares', compact('fares', 'currentAdmin'));
+        $rentalFares = NammaRentalFare::all();
+        return view('admin.fares', compact('fares', 'rentalFares', 'currentAdmin'));
     }
 
     /**
-     * Update Fare
+     * Update Vehicle Tier Fare
      */
     public function updateFare(Request $request, $id)
     {
+        $currentAdmin = $this->getAuthenticatedAdmin();
+        if ($currentAdmin && !$currentAdmin->canAction('fares')) {
+            return redirect()->back()->with('error', 'Action Restricted: You have view-only access to Fare Settings.');
+        }
+
         $request->validate([
             'base_fare' => 'required|numeric|min:0',
             'per_km_rate' => 'required|numeric|min:0',
@@ -663,7 +718,34 @@ class AdminController extends Controller
             'is_active' => $request->has('is_active'),
         ]);
 
-        return redirect()->back()->with('success', "Rates for {$fare->vehicle_category} updated successfully!");
+        return redirect()->back()->with('success', "Rates for {$fare->vehicle_category} updated in Database and Live Synced with Apps!");
+    }
+
+    /**
+     * Update Car Rental Daily Fare
+     */
+    public function updateRentalFare(Request $request, $id)
+    {
+        $currentAdmin = $this->getAuthenticatedAdmin();
+        if ($currentAdmin && !$currentAdmin->canAction('fares')) {
+            return redirect()->back()->with('error', 'Action Restricted: You have view-only access to Fare Settings.');
+        }
+
+        $request->validate([
+            'daily_price' => 'required|numeric|min:0',
+            'car_model' => 'nullable|string',
+            'capacity' => 'nullable|string',
+        ]);
+
+        $rental = NammaRentalFare::findOrFail($id);
+        $rental->update([
+            'daily_price' => $request->daily_price,
+            'car_model' => $request->car_model ?? $rental->car_model,
+            'capacity' => $request->capacity ?? $rental->capacity,
+            'is_active' => $request->has('is_active'),
+        ]);
+
+        return redirect()->back()->with('success', "Rental Rate for {$rental->name} updated to ₹{$rental->daily_price}/day in Database and Live Synced!");
     }
 
     /**
@@ -968,10 +1050,37 @@ class AdminController extends Controller
         $currentAdmin = $this->getAuthenticatedAdmin();
         $userCount = NammaUserRegister::count();
         $driverCount = NammaDriverRegister::count();
-        $recentBroadcasts = \App\Models\NammaBroadcastNotification::latest()->limit(5)->get();
         $tokensCount = \App\Models\NammaDeviceToken::count();
 
-        return view('admin.notifications', compact('currentAdmin', 'userCount', 'driverCount', 'recentBroadcasts', 'tokensCount'));
+        // 1. Auto-deactivate any broadcasts whose expiry date/time has passed
+        \App\Models\NammaBroadcastNotification::where('is_active', true)
+            ->whereNotNull('expires_at')
+            ->where('expires_at', '<=', now())
+            ->update(['is_active' => false]);
+
+        // 2. Active broadcasts currently live and unexpired on devices
+        $activeBroadcasts = \App\Models\NammaBroadcastNotification::where('is_active', true)
+            ->where(function ($q) {
+                $q->whereNull('expires_at')
+                  ->orWhere('expires_at', '>', now());
+            })
+            ->latest()
+            ->limit(10)
+            ->get();
+
+        // 3. Complete sent history log (preserved forever with audit trail)
+        $broadcastHistory = \App\Models\NammaBroadcastNotification::latest()
+            ->limit(30)
+            ->get();
+
+        return view('admin.notifications', compact(
+            'currentAdmin',
+            'userCount',
+            'driverCount',
+            'activeBroadcasts',
+            'broadcastHistory',
+            'tokensCount'
+        ));
     }
 
     /**
@@ -983,6 +1092,7 @@ class AdminController extends Controller
             'title'      => 'required|string|max:120',
             'message'    => 'required|string|max:500',
             'target_app' => 'required|string',
+            'expires_at' => 'nullable|date',
         ]);
 
         $rawTarget = (string) $request->input('target_app');
@@ -997,15 +1107,28 @@ class AdminController extends Controller
             $targetSlug = 'both';
         }
 
+        $expiresAt = null;
+        if ($request->filled('expires_at')) {
+            $expiresAt = \Carbon\Carbon::parse($request->expires_at);
+            if ($expiresAt->isPast()) {
+                return redirect()->back()->withErrors([
+                    'expires_at' => 'Notification expiry time cannot be in the past!',
+                ]);
+            }
+        }
+
         // 1. Dispatch FCM Push to topics & registered devices
         $result = \App\Services\FcmPushService::broadcast($targetSlug, $request->title, $request->message);
 
-        // 2. Persist in database for instant real-time sync
+        // 2. Persist in database with exact send timestamp and auto-deactivate expiry timestamp
         \App\Models\NammaBroadcastNotification::create([
             'target_app'       => $targetSlug,
             'title'            => trim($request->title),
             'message'          => trim($request->message),
             'recipients_count' => $result['tokens_count'] ?? 0,
+            'is_active'        => true,
+            'expires_at'       => $expiresAt,
+            'created_at'       => $request->filled('send_time') ? \Carbon\Carbon::parse($request->send_time) : now(),
         ]);
 
         $targetLabel = match($targetSlug) {
@@ -1018,5 +1141,109 @@ class AdminController extends Controller
             'success',
             "Push Notification '{$request->title}' broadcasted to {$targetLabel} successfully!"
         );
+    }
+
+    /**
+     * Delete notification from active devices while preserving in Sent History
+     */
+    public function deleteActiveNotification($id)
+    {
+        $notif = \App\Models\NammaBroadcastNotification::find($id);
+        if ($notif) {
+            $notif->is_active = false;
+            $notif->save();
+        }
+
+        return redirect()->back()->with(
+            'success',
+            "Active notification removed from user/driver devices and safely preserved in Sent History log!"
+        );
+    }
+
+    /**
+     * Banners Management View
+     */
+    public function banners(Request $request)
+    {
+        $currentAdmin = $this->getAuthenticatedAdmin();
+        $query = \App\Models\NammaBanner::query();
+
+        if ($request->filled('search')) {
+            $s = '%' . strtolower(trim($request->search)) . '%';
+            $query->where(function ($q) use ($s) {
+                $q->whereRaw('LOWER(COALESCE(name, \'\')) LIKE ?', [$s])
+                  ->orWhereRaw('LOWER(COALESCE(description, \'\')) LIKE ?', [$s]);
+            });
+        }
+
+        $banners = $query->orderBy('created_at', 'desc')->paginate(12)->withQueryString();
+        $totalBanners = \App\Models\NammaBanner::count();
+        $activeBanners = \App\Models\NammaBanner::where('is_active', true)->count();
+
+        return view('admin.banners', compact('banners', 'currentAdmin', 'totalBanners', 'activeBanners'));
+    }
+
+    /**
+     * Store New Banner
+     */
+    public function storeBanner(Request $request)
+    {
+        $request->validate([
+            'name' => 'required|string|max:150',
+            'link' => 'nullable|string|max:500',
+            'expired_date' => 'nullable|date',
+            'description' => 'nullable|string|max:1000',
+            'image' => 'required|image|mimes:jpeg,png,jpg,webp,gif|max:8192',
+        ]);
+
+        $imagePath = '';
+        if ($request->hasFile('image')) {
+            $file = $request->file('image');
+            $filename = 'banner_' . time() . '_' . uniqid() . '.' . $file->getClientOriginalExtension();
+            $uploadDir = public_path('uploads/banners');
+            if (!file_exists($uploadDir)) {
+                mkdir($uploadDir, 0755, true);
+            }
+            $file->move($uploadDir, $filename);
+            $imagePath = 'uploads/banners/' . $filename;
+        }
+
+        \App\Models\NammaBanner::create([
+            'name' => trim($request->name),
+            'link' => $request->filled('link') ? trim($request->link) : null,
+            'expired_date' => $request->expired_date,
+            'description' => $request->description,
+            'image' => $imagePath,
+            'is_active' => true,
+        ]);
+
+        return redirect()->back()->with('success', "Banner '{$request->name}' created and published successfully!");
+    }
+
+    /**
+     * Delete Banner
+     */
+    public function deleteBanner($id)
+    {
+        $banner = \App\Models\NammaBanner::findOrFail($id);
+        if ($banner->image && file_exists(public_path($banner->image))) {
+            @unlink(public_path($banner->image));
+        }
+        $banner->delete();
+
+        return redirect()->back()->with('success', 'Banner removed successfully!');
+    }
+
+    /**
+     * Toggle Banner Active State
+     */
+    public function toggleBanner($id)
+    {
+        $banner = \App\Models\NammaBanner::findOrFail($id);
+        $banner->is_active = !$banner->is_active;
+        $banner->save();
+
+        $status = $banner->is_active ? 'activated' : 'deactivated';
+        return redirect()->back()->with('success', "Banner '{$banner->name}' {$status} successfully!");
     }
 }

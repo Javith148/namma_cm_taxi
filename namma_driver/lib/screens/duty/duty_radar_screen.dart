@@ -38,6 +38,11 @@ class _DutyRadarScreenState extends State<DutyRadarScreen> {
       final authProvider = Provider.of<AuthProvider>(context, listen: false);
       final dutyProvider = Provider.of<DriverDutyProvider>(context, listen: false);
       final tripProvider = Provider.of<TripProvider>(context, listen: false);
+      final earningsProv = Provider.of<EarningsProvider>(context, listen: false);
+
+      // Load persisted earnings from local storage & sync live from database
+      earningsProv.loadPersistedEarnings();
+      earningsProv.fetchLiveEarnings(phone: authProvider.driverPhone);
 
       // Start polling backend for matching rides within 5km whenever online
       tripProvider.startIncomingPolling(
@@ -48,6 +53,7 @@ class _DutyRadarScreenState extends State<DutyRadarScreen> {
 
       // If driver was already online, ensure 5s GPS stream starts immediately
       if (dutyProvider.isOnline && authProvider.isApproved) {
+        earningsProv.startDutyTimer();
         dutyProvider.toggleOnline(
           online: true,
           authProvider: authProvider,
@@ -116,6 +122,44 @@ class _DutyRadarScreenState extends State<DutyRadarScreen> {
       _driverPosition = ll.LatLng(dutyProvider.currentLat, dutyProvider.currentLng);
     }
 
+    if (tripProvider.wasRideCancelledByPassenger) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if (tripProvider.wasRideCancelledByPassenger) {
+          tripProvider.dismissCancelledByPassengerAlert();
+          showDialog(
+            context: context,
+            barrierDismissible: false,
+            builder: (ctx) => AlertDialog(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              title: Row(
+                children: const [
+                  Icon(Icons.cancel_outlined, color: Colors.red, size: 28),
+                  SizedBox(width: 10),
+                  Text('Ride Cancelled', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                ],
+              ),
+              content: const Text(
+                'பயணி இந்த சவாரியை ரத்து செய்துவிட்டார்.\n\nThe passenger has cancelled this ride request.',
+                style: TextStyle(fontSize: 14, color: Colors.black87),
+              ),
+              actions: [
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFFFFC72C),
+                    foregroundColor: Colors.black,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: const Text('சரி / OK', style: TextStyle(fontWeight: FontWeight.bold)),
+                ),
+              ],
+            ),
+          );
+        }
+      });
+    }
+
     // Markers for Map
     final List<Marker> markers = [];
 
@@ -160,14 +204,17 @@ class _DutyRadarScreenState extends State<DutyRadarScreen> {
       final pickupLatLng = ll.LatLng(currentRide.pickupLat, currentRide.pickupLng);
       final dropLatLng = ll.LatLng(currentRide.dropLat, currentRide.dropLng);
 
-      markers.add(
-        Marker(
-          point: pickupLatLng,
-          width: 46,
-          height: 46,
-          child: const Icon(Icons.location_on_rounded, color: AppColors.success, size: 40),
-        ),
-      );
+      // Once OTP is entered and trip starts (inProgress), remove green pickup pin
+      if (rideStatus != RideStatus.inProgress) {
+        markers.add(
+          Marker(
+            point: pickupLatLng,
+            width: 46,
+            height: 46,
+            child: const Icon(Icons.location_on_rounded, color: AppColors.success, size: 40),
+          ),
+        );
+      }
 
       markers.add(
         Marker(
@@ -181,7 +228,7 @@ class _DutyRadarScreenState extends State<DutyRadarScreen> {
 
     // Polyline connecting points:
     // - Accepted / Arrived: Route from Driver -> User Pickup Location (Blue)
-    // - InProgress: Route from Pickup -> Drop Location (Red)
+    // - InProgress: Route from Driver -> Drop Location (Red)
     final List<Polyline> polylines = [];
     if (currentRide != null &&
         (rideStatus == RideStatus.accepted ||
@@ -191,7 +238,7 @@ class _DutyRadarScreenState extends State<DutyRadarScreen> {
           ? tripProvider.routePoints
           : (rideStatus == RideStatus.inProgress
               ? [
-                  ll.LatLng(currentRide.pickupLat, currentRide.pickupLng),
+                  _driverPosition,
                   ll.LatLng(currentRide.dropLat, currentRide.dropLng),
                 ]
               : [
@@ -241,12 +288,21 @@ class _DutyRadarScreenState extends State<DutyRadarScreen> {
                   isOnline: dutyProvider.isOnline,
                   driverName: authProvider.displayName.split(' ').first,
                   city: dutyProvider.currentCity,
-                  onToggleDuty: (val) {
-                    final ok = dutyProvider.toggleOnline(
+                  profilePhoto: authProvider.currentDriver?.profilePhotoUrl,
+                  onToggleDuty: (val) async {
+                    if (val) {
+                      tripProvider.resetCurrentRide();
+                    }
+                    final ok = await dutyProvider.toggleOnline(
                       online: val,
                       authProvider: authProvider,
                       tripProvider: tripProvider,
                     );
+                    if (ok && val) {
+                      earningsProvider.startDutyTimer();
+                    } else if (!val) {
+                      earningsProvider.stopDutyTimer();
+                    }
                     if (!ok && dutyProvider.dutyBlockMessage.isNotEmpty) {
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
@@ -255,9 +311,6 @@ class _DutyRadarScreenState extends State<DutyRadarScreen> {
                         ),
                       );
                     }
-                  },
-                  onSimulateRide: () {
-                    tripProvider.triggerDemoIncomingRequest();
                   },
                 ),
 
@@ -373,12 +426,16 @@ class _DutyRadarScreenState extends State<DutyRadarScreen> {
                           backgroundColor: AppColors.primaryYellow,
                           foregroundColor: Colors.black,
                         ),
-                        onPressed: () {
-                          final ok = dutyProvider.toggleOnline(
+                        onPressed: () async {
+                          tripProvider.resetCurrentRide();
+                          final ok = await dutyProvider.toggleOnline(
                             online: true,
                             authProvider: authProvider,
                             tripProvider: tripProvider,
                           );
+                          if (ok) {
+                            earningsProvider.startDutyTimer();
+                          }
                           if (!ok && dutyProvider.dutyBlockMessage.isNotEmpty) {
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(
@@ -471,9 +528,19 @@ class _DutyRadarScreenState extends State<DutyRadarScreen> {
               bottom: 0,
               child: RideInProgressSheet(
                 ride: currentRide,
-                onCompleteRide: () {
-                  earningsProvider.addFareToEarnings(currentRide.fare);
-                  tripProvider.completeRide(phone: authProvider.driverPhone);
+                onCompleteRideWithMethod: (method) async {
+                  await tripProvider.completeRide(phone: authProvider.driverPhone, paymentMethod: method);
+                  await earningsProvider.fetchLiveEarnings(
+                    phone: authProvider.driverPhone,
+                    driverId: authProvider.currentDriver?.id,
+                  );
+                },
+                onCompleteRide: () async {
+                  await tripProvider.completeRide(phone: authProvider.driverPhone);
+                  await earningsProvider.fetchLiveEarnings(
+                    phone: authProvider.driverPhone,
+                    driverId: authProvider.currentDriver?.id,
+                  );
                 },
               ),
             ),

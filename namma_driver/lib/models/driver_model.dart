@@ -1,3 +1,4 @@
+import '../core/constants/api_constants.dart';
 import 'bank_account_model.dart';
 
 enum AccountStatus {
@@ -186,5 +187,24 @@ class DriverModel {
       walletBalance: double.tryParse(json['wallet_balance']?.toString() ?? '') ?? 0.0,
       joiningDate: json['joining_date']?.toString() ?? 'Today',
     );
+  }
+
+  String? get profilePhotoUrl {
+    if (profilePhotoPath == null || profilePhotoPath!.trim().isEmpty) return null;
+    final raw = profilePhotoPath!.trim();
+    final base = ApiConstants.serverUrl.replaceAll(RegExp(r'/+$'), '');
+
+    if (raw.startsWith('http://') || raw.startsWith('https://')) {
+      final uri = Uri.tryParse(raw);
+      if (uri != null) {
+        final host = uri.host.toLowerCase();
+        if (host == 'localhost' || host == '127.0.0.1' || host.contains('ngrok')) {
+          final cleanPath = uri.path.replaceAll(RegExp(r'^/+'), '');
+          return '$base/$cleanPath';
+        }
+      }
+      return raw;
+    }
+    return '$base/${raw.startsWith('/') ? raw.substring(1) : raw}';
   }
 }

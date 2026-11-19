@@ -136,7 +136,7 @@
                                 name="password"
                                 required
                                 minlength="4"
-                                autocomplete="new-password"
+                                autocomplete="current-password"
                                 value=""
                                 placeholder="Enter Password"
                                 class="soft-input w-full pl-10 pr-10 py-3.5 rounded-xl text-xs font-medium text-slate-800 placeholder:text-slate-400 border border-transparent focus:border-amber-400 focus:outline-none @error('password') input-invalid @enderror"

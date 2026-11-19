@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import '../core/services/api_service.dart';
@@ -12,11 +13,20 @@ class AuthProvider with ChangeNotifier {
   bool _isLoggedIn = false;
   DriverModel? _currentDriver;
   bool _isLoading = false;
+  bool _isAccountDeleted = false;
+  Timer? _accountWatcherTimer;
+
+  AuthProvider() {
+    ApiService.onAccountDeleted = () {
+      forceLogoutForDeletedAccount();
+    };
+  }
 
   bool get isLoggedIn => _isLoggedIn;
   DriverModel? get currentDriver => _currentDriver;
   DriverModel? get driver => _currentDriver;
   bool get isLoading => _isLoading;
+  bool get isAccountDeleted => _isAccountDeleted;
 
   bool get isApproved => _currentDriver?.isApproved == true;
   bool get isPending => _currentDriver?.isPending == true;
@@ -74,6 +84,8 @@ class AuthProvider with ChangeNotifier {
 
       if (_currentDriver == null && !isLogged) {
         _isLoggedIn = false;
+      } else if (_isLoggedIn) {
+        _startAccountWatcher();
       }
     } catch (e) {
       debugPrint('Error checking driver auth: $e');
@@ -148,6 +160,7 @@ class AuthProvider with ChangeNotifier {
           existingDriver.phone.contains(cleanDigits)) {
         _currentDriver = existingDriver;
         _isLoggedIn = true;
+        _startAccountWatcher();
         return true;
       }
 
@@ -301,9 +314,14 @@ class AuthProvider with ChangeNotifier {
         );
       }
 
-      // Save in-memory active session (no disk credentials)
+      // Save new driver's token & credentials
+      if (apiRes['token'] != null && apiRes['token'].toString().isNotEmpty) {
+        await _storageService.saveToken(apiRes['token'].toString());
+      }
+      await _storageService.saveActivePhone(phone.trim());
       await _storageService.saveDriver(_currentDriver!);
       _isLoggedIn = true;
+      _startAccountWatcher();
 
       return {
         'success': true,
@@ -319,6 +337,43 @@ class AuthProvider with ChangeNotifier {
     }
   }
 
+  /// Start periodic watcher to detect real-time driver account deletion by Admin
+  void _startAccountWatcher() {
+    _accountWatcherTimer?.cancel();
+    _accountWatcherTimer = Timer.periodic(const Duration(seconds: 3), (_) async {
+      if (!_isLoggedIn) {
+        _accountWatcherTimer?.cancel();
+        _accountWatcherTimer = null;
+        return;
+      }
+      try {
+        final phone = _currentDriver?.phone ?? await _storageService.getActivePhone();
+        final driverId = _currentDriver?.id ?? '';
+        if ((phone == null || phone.isEmpty) && driverId.isEmpty) return;
+        final res = await _apiService.checkApprovalStatus(driverId, phone: phone);
+        if (res != null && (res['account_deleted'] == true || res['account_status'] == 'deleted')) {
+          await forceLogoutForDeletedAccount();
+        }
+      } catch (_) {}
+    });
+  }
+
+  /// Forced instant logout when Admin deletes driver account from admin panel
+  Future<void> forceLogoutForDeletedAccount() async {
+    _accountWatcherTimer?.cancel();
+    _accountWatcherTimer = null;
+    _isAccountDeleted = true;
+    _isLoggedIn = false;
+    _currentDriver = null;
+    try {
+      await _storageService.clearAll();
+      await _storageService.clearDriver();
+      await _storageService.clearToken();
+      await _storageService.setDutyStatus(false);
+    } catch (_) {}
+    notifyListeners();
+  }
+
   /// Check approval status from Admin Panel / Backend
   Future<void> refreshApprovalStatus() async {
     final phone = _currentDriver?.phone ?? await _storageService.getActivePhone();
@@ -328,6 +383,11 @@ class AuthProvider with ChangeNotifier {
     try {
       final res = await _apiService.checkApprovalStatus(driverId, phone: phone);
       if (res == null) return;
+
+      if (res['account_deleted'] == true || res['account_status'] == 'deleted') {
+        await forceLogoutForDeletedAccount();
+        return;
+      }
 
       if (res['data'] is Map) {
         _currentDriver = DriverModel.fromJson(
@@ -376,6 +436,8 @@ class AuthProvider with ChangeNotifier {
   }
 
   Future<void> logout() async {
+    _accountWatcherTimer?.cancel();
+    _accountWatcherTimer = null;
     _isLoading = true;
     notifyListeners();
 
@@ -383,6 +445,7 @@ class AuthProvider with ChangeNotifier {
       await _storageService.clearAll();
       await _storageService.clearDriver();
       await _storageService.clearToken();
+      await _storageService.setDutyStatus(false);
     } finally {
       _currentDriver = null;
       _isLoggedIn = false;

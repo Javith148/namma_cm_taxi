@@ -84,16 +84,33 @@
                                 </span>
                             </td>
 
-                            <!-- Partner Details -->
+                            <!-- Partner Details with Driver Image -->
                             <td class="py-3.5 px-4">
-                                <div class="flex items-center gap-2.5">
-                                    @if($driver->profile_photo_path)
-                                        <img src="{{ $driver->profile_photo_path }}" alt="Photo" class="w-8 h-8 rounded-full object-cover border border-slate-200 shadow-sm" onerror="this.onerror=null;this.src='https://ui-avatars.com/api/?name={{ urlencode($driver->name) }}&background=f59e0b&color=000';">
-                                    @else
-                                        <div class="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-bold text-xs flex items-center justify-center uppercase">
-                                            {{ substr($driver->name, 0, 2) }}
-                                        </div>
-                                    @endif
+                                <div class="flex items-center gap-3">
+                                    @php
+                                        $photoSrc = null;
+                                        if (!empty($driver->profile_photo_path)) {
+                                            $rawPhoto = trim($driver->profile_photo_path);
+                                            if (str_starts_with($rawPhoto, 'http://') || str_starts_with($rawPhoto, 'https://')) {
+                                                $parsedPhoto = parse_url($rawPhoto);
+                                                $photoPath = $parsedPhoto['path'] ?? '';
+                                                if (!empty($photoPath) && isset($parsedPhoto['host']) && (str_contains($parsedPhoto['host'], 'ngrok') || $parsedPhoto['host'] === 'localhost' || $parsedPhoto['host'] === '127.0.0.1')) {
+                                                    $photoSrc = url('/' . ltrim($photoPath, '/'));
+                                                } else {
+                                                    $photoSrc = $rawPhoto;
+                                                }
+                                            } else {
+                                                $photoSrc = asset(ltrim($rawPhoto, '/'));
+                                            }
+                                        }
+                                        $avatarFallback = 'https://ui-avatars.com/api/?name=' . urlencode($driver->name) . '&background=f59e0b&color=000&bold=true&size=128';
+                                    @endphp
+                                    <div class="relative w-10 h-10 shrink-0">
+                                        <img src="{{ $photoSrc ?? $avatarFallback }}" alt="{{ $driver->name }}" class="w-10 h-10 rounded-full object-cover border-2 border-amber-400 shadow-sm" onerror="this.onerror=null;this.src='{{ $avatarFallback }}';" onclick="window.open(this.src, '_blank')" style="cursor: pointer;" title="Click to view full image">
+                                        @if($driver->is_online)
+                                            <span class="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 border-white dark:border-zinc-900"></span>
+                                        @endif
+                                    </div>
                                     <div>
                                         <p class="font-bold text-slate-900 dark:text-white">{{ $driver->name }}</p>
                                         <p class="text-[11px] text-slate-500 font-mono">{{ $driver->phone }}</p>

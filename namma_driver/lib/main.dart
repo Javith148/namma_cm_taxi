@@ -9,6 +9,7 @@ import 'providers/auth_provider.dart';
 import 'providers/bank_provider.dart';
 import 'providers/driver_duty_provider.dart';
 import 'providers/earnings_provider.dart';
+import 'providers/language_provider.dart';
 import 'providers/navigation_provider.dart';
 import 'providers/trip_provider.dart';
 import 'screens/splash/splash_screen.dart';
@@ -55,6 +56,7 @@ void main() async {
         ChangeNotifierProvider(create: (_) => TripProvider()),
         ChangeNotifierProvider(create: (_) => EarningsProvider()),
         ChangeNotifierProvider(create: (_) => NavigationProvider()),
+        ChangeNotifierProvider(create: (_) => LanguageProvider()),
       ],
       child: const NammaDriverApp(),
     ),
@@ -64,11 +66,17 @@ void main() async {
 class NammaDriverApp extends StatelessWidget {
   const NammaDriverApp({super.key});
 
+  static final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
+
   @override
   Widget build(BuildContext context) {
+    final lang = Provider.of<LanguageProvider>(context);
+
     return MaterialApp(
+      navigatorKey: navigatorKey,
       debugShowCheckedModeBanner: false,
       title: AppStrings.appName,
+      locale: lang.currentLocale,
       theme: AppTheme.lightTheme,
       home: const SplashScreen(),
     );

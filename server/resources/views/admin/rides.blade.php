@@ -6,16 +6,10 @@
 @section('content')
 <div class="space-y-5">
 
-    <!-- Top Status Filter Tabs -->
+    <!-- Top Status Filter Tabs (Requested & In Progress removed as requested) -->
     <div class="flex flex-wrap gap-2 border-b border-amber-100/80 dark:border-slate-800 pb-3">
         <a href="{{ url('/admin/rides') }}" class="px-4 py-2 rounded-xl text-xs font-bold transition-all {{ !request()->has('status') || request()->get('status') === 'all' ? 'btn-namma-gradient' : 'text-slate-600 dark:text-slate-400 hover:bg-amber-50 dark:hover:bg-slate-800' }}">
             All Trips <span class="ml-1 opacity-80">({{ $counts['all'] }})</span>
-        </a>
-        <a href="{{ url('/admin/rides?status=requested') }}" class="px-4 py-2 rounded-xl text-xs font-bold transition-all {{ request()->get('status') === 'requested' ? 'bg-amber-500 text-slate-950 font-bold shadow-sm' : 'text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-slate-800' }}">
-            Requested <span class="ml-1 font-bold">({{ $counts['requested'] }})</span>
-        </a>
-        <a href="{{ url('/admin/rides?status=in_progress') }}" class="px-4 py-2 rounded-xl text-xs font-bold transition-all {{ request()->get('status') === 'in_progress' ? 'bg-gradient-to-r from-amber-500 to-red-600 text-white shadow-sm' : 'text-red-600 dark:text-amber-400 hover:bg-red-50 dark:hover:bg-slate-800' }}">
-            Active / In Progress <span class="ml-1 opacity-80">({{ $counts['in_progress'] }})</span>
         </a>
         <a href="{{ url('/admin/rides?status=completed') }}" class="px-4 py-2 rounded-xl text-xs font-bold transition-all {{ request()->get('status') === 'completed' ? 'bg-emerald-600 text-white shadow-sm' : 'text-slate-600 dark:text-slate-400 hover:bg-amber-50 dark:hover:bg-slate-800' }}">
             Completed <span class="ml-1 opacity-70">({{ $counts['completed'] }})</span>
@@ -25,13 +19,13 @@
         </a>
     </div>
 
-    <!-- Search Bar -->
-    <div class="bg-white dark:bg-zinc-900 p-4 rounded-[24px] border border-amber-100/80 dark:border-zinc-800 shadow-[0_18px_45px_-15px_rgba(15,23,42,0.08)] flex flex-col sm:flex-row gap-2.5 items-center justify-between">
-        <form action="{{ url('/admin/rides') }}" method="GET" class="flex items-center gap-2 w-full sm:w-auto flex-1">
+    <!-- Search Bar & Export Actions (Excel & PDF) -->
+    <div class="bg-white dark:bg-zinc-900 p-4 rounded-[24px] border border-amber-100/80 dark:border-zinc-800 shadow-[0_18px_45px_-15px_rgba(15,23,42,0.08)] flex flex-col md:flex-row gap-3 items-center justify-between">
+        <form action="{{ url('/admin/rides') }}" method="GET" class="flex items-center gap-2 w-full md:w-auto flex-1">
             @if(request()->filled('status'))
                 <input type="hidden" name="status" value="{{ request('status') }}">
             @endif
-            <div class="relative flex-1 min-w-[240px]">
+            <div class="relative flex-1 min-w-[220px]">
                 <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
                 <input type="text" name="search" value="{{ request('search') }}" placeholder="Search booking ID, rider, driver, route, OTP..." class="w-full pl-9 pr-3.5 py-2.5 text-xs font-medium">
             </div>
@@ -45,21 +39,34 @@
             @endif
         </form>
 
-        <div class="text-xs text-slate-400 font-medium">
-            Total Trips: <strong class="text-slate-900 dark:text-white">{{ $rides->total() }}</strong>
+        <div class="flex items-center gap-2 w-full md:w-auto justify-end">
+            <!-- Excel Export Button -->
+            <button type="button" onclick="exportTripsToExcel()" class="px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-bold text-xs flex items-center gap-1.5 transition-colors shadow-xs">
+                <i class="fa-solid fa-file-excel text-emerald-600 text-sm"></i>
+                <span>Export Excel</span>
+            </button>
+
+            <!-- PDF Export Button -->
+            <button type="button" onclick="exportTripsToPdf()" class="px-3.5 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-bold text-xs flex items-center gap-1.5 transition-colors shadow-xs">
+                <i class="fa-solid fa-file-pdf text-red-600 text-sm"></i>
+                <span>Export PDF</span>
+            </button>
+
+            <div class="text-xs text-slate-400 font-medium pl-2 hidden sm:block">
+                Total: <strong class="text-slate-900 dark:text-white">{{ $rides->total() }}</strong>
+            </div>
         </div>
     </div>
 
     <!-- Trips Table (REQ 11: Dispatch button removed, Update Status removed, OTP column added after Assigned Partner) -->
-    <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-dropx overflow-hidden">
+    <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-dropx overflow-hidden print:border-none print:shadow-none" id="tripsTableContainer">
         <div class="overflow-x-auto">
-            <table class="w-full text-left text-xs border-collapse">
+            <table class="w-full text-left text-xs border-collapse" id="tripsTable">
                 <thead>
                     <tr class="bg-slate-50/70 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-b border-slate-100 dark:border-slate-800 text-[11px] font-semibold uppercase tracking-wider">
                         <th class="py-3 px-4">Booking ID</th>
                         <th class="py-3 px-4">Passenger</th>
                         <th class="py-3 px-4">Assigned Partner</th>
-                        <!-- REQ 11: OTP Column right after Assigned Partner -->
                         <th class="py-3 px-4">Trip OTP</th>
                         <th class="py-3 px-4">Route Details</th>
                         <th class="py-3 px-4">Vehicle</th>
@@ -78,17 +85,16 @@
                                 <span class="block text-[10px] text-slate-400 font-sans mt-0.5">{{ $ride->created_at->diffForHumans() }}</span>
                             </td>
 
-                            <!-- Passenger -->
+                            <!-- Passenger (Name only, Phone number removed as requested) -->
                             <td class="py-3.5 px-4">
                                 <p class="font-bold text-slate-900 dark:text-white">{{ $ride->user_name }}</p>
-                                <p class="text-[11px] text-slate-500 font-mono">{{ $ride->user_phone }}</p>
                             </td>
 
-                            <!-- Assigned Partner -->
+                            <!-- Assigned Partner (Name only, Phone number removed as requested) -->
                             <td class="py-3.5 px-4">
                                 @if($ride->driver_name)
                                     <p class="font-bold text-slate-900 dark:text-white">{{ $ride->driver_name }}</p>
-                                    <p class="text-[11px] text-slate-500 font-mono">{{ $ride->driver_id }} • {{ $ride->driver_phone }}</p>
+                                    <p class="text-[11px] text-slate-400 font-mono">{{ $ride->driver_id }}</p>
                                 @else
                                     <span class="inline-flex px-2 py-0.5 rounded-full text-[10px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-500">
                                         Unassigned
@@ -161,4 +167,60 @@
     </div>
 
 </div>
+
+@section('scripts')
+<script>
+    function exportTripsToExcel() {
+        const table = document.getElementById('tripsTable');
+        if (!table) return;
+
+        let csv = [];
+        const rows = table.querySelectorAll('tr');
+
+        rows.forEach(row => {
+            const cols = row.querySelectorAll('th, td');
+            let rowData = [];
+            cols.forEach(col => {
+                let text = col.innerText.replace(/(\r\n|\n|\r)/gm, ' ').replace(/\s+/g, ' ').trim();
+                text = text.replace(/"/g, '""');
+                rowData.push('"' + text + '"');
+            });
+            if (rowData.length > 0) {
+                csv.push(rowData.join(','));
+            }
+        });
+
+        const csvContent = '\uFEFF' + csv.join('\r\n');
+        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'NammaTaxi_Trips_Export_' + new Date().toISOString().slice(0, 10) + '.csv';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+    }
+
+    function exportTripsToPdf() {
+        window.print();
+    }
+</script>
+<style>
+@media print {
+    body * {
+        visibility: hidden;
+    }
+    #tripsTableContainer, #tripsTableContainer * {
+        visibility: visible;
+    }
+    #tripsTableContainer {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 100%;
+    }
+}
+</style>
+@endsection
 @endsection

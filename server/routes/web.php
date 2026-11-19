@@ -112,9 +112,6 @@ Route::get('/', function (\Illuminate\Http\Request $request) {
         </div>
         <h1>Server Running Successfully</h1>
         <p>NAMMA CM TAXI backend server is up and operational.</p>
-        <div class="subnote">
-            Admin portal is available at <span class="login-tag">/login</span>
-        </div>
     </div>
 </body>
 </html>',
@@ -166,9 +163,10 @@ Route::prefix('admin')->middleware([AdminAuthMiddleware::class])->group(function
     Route::get('/payments', [AdminController::class, 'payments'])->name('admin.payments');
     Route::get('/payments/export-excel', [AdminController::class, 'exportPaymentsExcel'])->name('admin.payments.export-excel');
 
-    // Pricing & Fares
+    // Pricing & Fares (Vehicle Tiers & Car Rentals)
     Route::get('/fares', [AdminController::class, 'fares'])->name('admin.fares');
     Route::post('/fares/{id}', [AdminController::class, 'updateFare'])->name('admin.fares.update');
+    Route::post('/fares/rental/{id}', [AdminController::class, 'updateRentalFare'])->name('admin.fares.rental.update');
 
     // Zone (Google Map & Districts)
     Route::get('/areas', [AdminController::class, 'areas'])->name('admin.areas');
@@ -186,4 +184,11 @@ Route::prefix('admin')->middleware([AdminAuthMiddleware::class])->group(function
     // Notifications Page & Push Broadcast
     Route::get('/notifications', [AdminController::class, 'notifications'])->name('admin.notifications');
     Route::post('/notifications/push', [AdminController::class, 'pushNotification'])->name('admin.notifications.push');
+    Route::post('/notifications/{id}/delete-active', [AdminController::class, 'deleteActiveNotification'])->name('admin.notifications.delete_active');
+
+    // Banners Management (CRUD)
+    Route::get('/banners', [AdminController::class, 'banners'])->name('admin.banners');
+    Route::post('/banners/store', [AdminController::class, 'storeBanner'])->name('admin.banners.store');
+    Route::post('/banners/{id}/delete', [AdminController::class, 'deleteBanner'])->name('admin.banners.delete');
+    Route::post('/banners/{id}/toggle', [AdminController::class, 'toggleBanner'])->name('admin.banners.toggle');
 });

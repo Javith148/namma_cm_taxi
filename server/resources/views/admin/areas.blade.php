@@ -307,17 +307,14 @@
             });
 
             const popupContent = `
-                <div style="font-family: Plus Jakarta Sans, sans-serif; font-size: 12px; min-width: 195px; padding: 4px;">
-                    <div style="display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #FDE68A; padding-bottom: 6px; margin-bottom: 6px;">
-                        <span style="font-weight: 800; font-size: 13px; color: #0F172A;">${d.name}</span>
-                        <span style="font-size: 10px; font-weight: bold; padding: 2px 7px; border-radius: 999px; background-color: #ECFDF5; color: #059669;">ONLINE</span>
+                <div style="font-family: Plus Jakarta Sans, sans-serif; font-size: 12px; min-width: 170px; padding: 6px;">
+                    <div style="font-weight: 800; font-size: 13px; color: #0F172A; border-bottom: 1px solid #FDE68A; padding-bottom: 5px; margin-bottom: 6px;">
+                        ${d.name}
                     </div>
-                    <div style="font-size: 11px; color: #334155; line-height: 1.6;">
-                        <div><strong>${vis.name}</strong> • ${d.vehicle_number || '-'}</div>
-                        <div>Phone: <strong>${d.phone || '-'}</strong></div>
-                        <div>Location: <strong>${d.area || '-'}</strong>${d.district ? ', ' + d.district : ''}</div>
-                        <div>Speed: <strong>${d.speed || 0} km/h</strong></div>
-                        <div style="color: #94A3B8; font-size: 10px; margin-top: 4px;">ID: ${d.driver_id}</div>
+                    <div style="font-size: 11.5px; color: #334155; line-height: 1.6;">
+                        <div>Driver ID: <strong style="color: #0F172A;">${d.driver_id || ('DRV-' + d.id)}</strong></div>
+                        <div>Vehicle: <strong style="color: #0F172A;">${vis.name || d.vehicle_model || 'Vehicle'}</strong></div>
+                        <div>Number: <strong style="color: #DC2626;">${d.vehicle_number || '-'}</strong></div>
                     </div>
                 </div>
             `;

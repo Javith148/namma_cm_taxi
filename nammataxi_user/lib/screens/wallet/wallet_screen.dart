@@ -264,41 +264,44 @@ class WalletScreen extends StatelessWidget {
     required String amount,
     required bool isCredit,
   }) {
-    return ListTile(
-      leading: Container(
-        padding: const EdgeInsets.all(8),
-        decoration: BoxDecoration(
-          color: isCredit
-              ? AppColors.success.withOpacity(0.12)
-              : AppColors.primaryRedLight,
-          shape: BoxShape.circle,
+    return Material(
+      color: Colors.transparent,
+      child: ListTile(
+        leading: Container(
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(
+            color: isCredit
+                ? AppColors.success.withOpacity(0.12)
+                : AppColors.primaryRedLight,
+            shape: BoxShape.circle,
+          ),
+          child: Icon(
+            isCredit ? Icons.arrow_downward_rounded : Icons.arrow_upward_rounded,
+            color: isCredit ? AppColors.success : AppColors.primaryRed,
+            size: 18,
+          ),
         ),
-        child: Icon(
-          isCredit ? Icons.arrow_downward_rounded : Icons.arrow_upward_rounded,
-          color: isCredit ? AppColors.success : AppColors.primaryRed,
-          size: 18,
+        title: Text(
+          title,
+          style: GoogleFonts.poppins(
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+          ),
         ),
-      ),
-      title: Text(
-        title,
-        style: GoogleFonts.poppins(
-          fontSize: 14,
-          fontWeight: FontWeight.w600,
+        subtitle: Text(
+          date,
+          style: GoogleFonts.inter(
+            fontSize: 11,
+            color: AppColors.textMuted,
+          ),
         ),
-      ),
-      subtitle: Text(
-        date,
-        style: GoogleFonts.inter(
-          fontSize: 11,
-          color: AppColors.textMuted,
-        ),
-      ),
-      trailing: Text(
-        amount,
-        style: GoogleFonts.poppins(
-          fontSize: 14,
-          fontWeight: FontWeight.w700,
-          color: isCredit ? AppColors.success : AppColors.primaryRed,
+        trailing: Text(
+          amount,
+          style: GoogleFonts.poppins(
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+            color: isCredit ? AppColors.success : AppColors.primaryRed,
+          ),
         ),
       ),
     );

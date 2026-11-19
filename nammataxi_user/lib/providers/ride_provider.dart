@@ -48,6 +48,7 @@ class RideProvider with ChangeNotifier {
   bool _isLocationPermissionGranted = false;
   bool _isDetectingLocation = false;
   String _driverPhone = '+919840123456';
+  String _driverId = '';
 
   // Live backend ride dispatch state
   String? _activeBookingId;
@@ -58,8 +59,52 @@ class RideProvider with ChangeNotifier {
   double? _liveDriverLng;
   double _liveDriverHeading = 0.0;
 
+  // Live Database Fares (Vehicle Tiers + Car Rental Daily Rates)
+  final Map<String, Map<String, double>> _dbTierFares = {};
+  final Map<String, int> _dbRentalDailyPrices = {};
+
+  Map<String, int> get dbRentalDailyPrices => _dbRentalDailyPrices;
+
   RideProvider() {
     _selectedVehicle = _vehicles.first;
+    fetchLiveFares();
+  }
+
+  Future<void> fetchLiveFares() async {
+    try {
+      final res = await ApiService.getLiveFares();
+      if (res['status'] == true) {
+        if (res['tiers'] is List) {
+          for (final t in res['tiers'] as List) {
+            if (t is Map) {
+              final cat = (t['vehicle_category'] ?? '').toString().toLowerCase();
+              final base = double.tryParse(t['base_fare']?.toString() ?? '') ?? 40.0;
+              final perKm = double.tryParse(t['per_km_rate']?.toString() ?? '') ?? 15.0;
+              final min = double.tryParse(t['min_fare']?.toString() ?? '') ?? base;
+              _dbTierFares[cat] = {
+                'base_fare': base,
+                'per_km_rate': perKm,
+                'min_fare': min,
+              };
+            }
+          }
+        }
+        if (res['rental_cars'] is List) {
+          for (final r in res['rental_cars'] as List) {
+            if (r is Map) {
+              final carId = (r['car_id'] ?? '').toString();
+              final price = (double.tryParse(r['daily_price']?.toString() ?? '') ?? 1200.0).round();
+              if (carId.isNotEmpty) {
+                _dbRentalDailyPrices[carId] = price;
+              }
+            }
+          }
+        }
+        notifyListeners();
+      }
+    } catch (e) {
+      debugPrint('fetchLiveFares note: $e');
+    }
   }
 
   // Getters
@@ -140,13 +185,32 @@ class RideProvider with ChangeNotifier {
   // - ₹1,000 (1k) per day
   double calculateFareForVehicle(String vehicleId) {
     if (vehicleId == 'car_rental') {
-      return (_rentalDays * 1000.0);
+      final daily = _dbRentalDailyPrices['rent_hatchback'] ?? 1200;
+      return (_rentalDays * daily).toDouble();
     }
 
     final double dist = tripDistanceKm;
     final isAuto = vehicleId == 'auto' || vehicleId.contains('auto');
     final isBike = vehicleId == 'bike' || vehicleId.contains('bike');
 
+    // 1. Live Dynamic Pricing from MySQL DB (Points 2 & 4)
+    String lookupKey = 'mini';
+    if (isAuto) lookupKey = 'auto';
+    else if (vehicleId == 'prime_sedan') lookupKey = 'sedan';
+    else if (vehicleId == 'suv_xl') lookupKey = 'suv';
+
+    final dbTier = _dbTierFares[lookupKey];
+    if (dbTier != null) {
+      final base = dbTier['base_fare'] ?? 40.0;
+      final perKm = dbTier['per_km_rate'] ?? 15.0;
+      final minFare = dbTier['min_fare'] ?? base;
+
+      if (dist <= 1.0) return minFare;
+      final computed = base + (dist * perKm);
+      return computed < minFare ? minFare : computed.roundToDouble();
+    }
+
+    // Fallback standard rates if offline
     if (isBike) {
       if (dist <= 4.0) return 25.0;
       final double extraDistanceKm = dist - 4.0;
@@ -235,6 +299,12 @@ class RideProvider with ChangeNotifier {
   }
 
   String get rideOtp => _rideOtp;
+
+  void setRideOtp(String otp) {
+    _rideOtp = otp.trim();
+    notifyListeners();
+  }
+
   int get driverEta => _driverEta;
   String? get activeBookingId => _activeBookingId;
   String get liveServerStatus => _liveServerStatus;
@@ -429,6 +499,7 @@ class RideProvider with ChangeNotifier {
       _hasRealDriver = true;
       _driverName = (drv['name'] ?? _driverName).toString();
       _driverPhone = (drv['phone'] ?? _driverPhone).toString();
+      _driverId = (drv['driver_id'] ?? drv['id'] ?? _driverId).toString();
       _vehicleNumber = (drv['vehicle_number'] ?? _vehicleNumber).toString();
       _carModel = (drv['vehicle_model'] ?? drv['vehicle_category'] ?? _carModel).toString();
       final photo = drv['profile_photo'] ?? drv['photo'];
@@ -463,6 +534,7 @@ class RideProvider with ChangeNotifier {
     _hasRealDriver = false;
     _driverPhoto = null;
     _activeBookingId = null;
+    _driverId = '';
     notifyListeners();
   }
 
@@ -474,9 +546,12 @@ class RideProvider with ChangeNotifier {
       _bookingState = BookingState.idle;
       _hasRealDriver = false;
       _activeBookingId = null;
+      _driverId = '';
       notifyListeners();
     });
   }
+
+  String get driverId => _driverId;
 
   String get driverPhone {
     if (_hasRealDriver) return _driverPhone;

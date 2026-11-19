@@ -83,4 +83,39 @@ class NammaDriverRegister extends Model
         }
         return 'mini';
     }
+
+    public function getProfilePhotoPathAttribute($value)
+    {
+        return $this->cleanMediaUrl($value);
+    }
+
+    public function getLicenseFrontPathAttribute($value)
+    {
+        return $this->cleanMediaUrl($value);
+    }
+
+    public function getLicenseBackPathAttribute($value)
+    {
+        return $this->cleanMediaUrl($value);
+    }
+
+    public function getRcBookPathAttribute($value)
+    {
+        return $this->cleanMediaUrl($value);
+    }
+
+    private function cleanMediaUrl($value)
+    {
+        if (empty($value)) return $value;
+        $raw = trim($value);
+        if (str_starts_with($raw, 'http://') || str_starts_with($raw, 'https://')) {
+            $parsed = parse_url($raw);
+            $path = $parsed['path'] ?? '';
+            if (!empty($path) && isset($parsed['host']) && (str_contains($parsed['host'], 'ngrok') || $parsed['host'] === 'localhost' || $parsed['host'] === '127.0.0.1')) {
+                return url('/' . ltrim($path, '/'));
+            }
+            return $raw;
+        }
+        return url('/' . ltrim($raw, '/'));
+    }
 }

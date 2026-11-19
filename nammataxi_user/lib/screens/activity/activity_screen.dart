@@ -3,8 +3,10 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/constants/app_colors.dart';
+import '../../core/services/api_service.dart';
 import '../../core/services/storage_service.dart';
 import '../../models/ride_history_item.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/language_provider.dart';
 import '../../providers/navigation_provider.dart';
 
@@ -43,16 +45,57 @@ class _ActivityScreenState extends State<ActivityScreen> {
   }
 
   Future<void> _loadCompletedRides() async {
-    setState(() => _isLoading = true);
-    final rides = await _storageService.getCompletedRides();
+    final auth = Provider.of<AuthProvider>(context, listen: false);
+    final userPhone = auth.displayPhone.trim();
+    final cleanPhone = userPhone.replaceAll(RegExp(r'\D'), '');
+    final last10 = cleanPhone.length >= 10 ? cleanPhone.substring(cleanPhone.length - 10) : cleanPhone;
+
+    // 1. Instant Cache Render - strictly for this user phone
+    final allLocalRides = await _storageService.getCompletedRides();
+    final localRides = allLocalRides.where((r) {
+      if (last10.isEmpty) return true;
+      final ridePhone = (r.userPhone ?? '').replaceAll(RegExp(r'\D'), '');
+      return ridePhone.isEmpty || ridePhone.contains(last10);
+    }).toList();
+
     if (mounted) {
       setState(() {
-        // Strictly completed trips only
-        _completedRides = rides
+        _completedRides = localRides;
+        _isLoading = localRides.isEmpty;
+      });
+    }
+
+    // 2. Live Sync strictly from MySQL Database for this user phone
+    try {
+      final dbRides = await ApiService.getUserRideHistory(userPhone);
+      if (mounted) {
+        final serverList = dbRides
+            .map((m) => RideHistoryItem.fromMap(m))
             .where((r) => r.status.toLowerCase() == 'completed')
             .toList();
-        _isLoading = false;
-      });
+
+        final combined = serverList.isNotEmpty ? serverList : localRides;
+        combined.sort((a, b) => b.completedAt.compareTo(a.completedAt));
+
+        setState(() {
+          _completedRides = combined;
+          _isLoading = false;
+        });
+
+        // Update local cache
+        if (serverList.isNotEmpty) {
+          for (final r in serverList.take(20)) {
+            await _storageService.saveCompletedRide(r);
+          }
+        }
+        return;
+      }
+    } catch (e) {
+      debugPrint('Error syncing rides from DB: $e');
+    }
+
+    if (mounted) {
+      setState(() => _isLoading = false);
     }
   }
 
@@ -193,10 +236,16 @@ class _ActivityScreenState extends State<ActivityScreen> {
         ),
         child: SafeArea(
           top: false,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.of(ctx).size.height * 0.88,
+            ),
+            child: SingleChildScrollView(
+              physics: const BouncingScrollPhysics(),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
               Center(
                 child: Container(
                   width: 44,
@@ -579,8 +628,10 @@ class _ActivityScreenState extends State<ActivityScreen> {
           ),
         ),
       ),
-    );
-  }
+    ),
+  ),
+);
+}
 
   @override
   Widget build(BuildContext context) {
@@ -765,44 +816,54 @@ class _ActivityScreenState extends State<ActivityScreen> {
                 // Top Header: Vehicle Icon + Name + Date + Fare + Completed Badge
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(9),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFFFF8E1),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Icon(
-                            _getVehicleIcon(ride.vehicleId, ride.vehicleName),
-                            color: const Color(0xFFD97706),
-                            size: 22,
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              lang.trVehicle(ride.vehicleName),
-                              style: GoogleFonts.poppins(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.textPrimary,
-                              ),
+                    Expanded(
+                      child: Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(9),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFFF8E1),
+                              borderRadius: BorderRadius.circular(12),
                             ),
-                            Text(
-                              _formatRideDate(ride.completedAt, lang.isTamil),
-                              style: GoogleFonts.inter(
-                                fontSize: 11,
-                                color: AppColors.textMuted,
-                              ),
+                            child: Icon(
+                              _getVehicleIcon(ride.vehicleId, ride.vehicleName),
+                              color: const Color(0xFFD97706),
+                              size: 22,
                             ),
-                          ],
-                        ),
-                      ],
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  lang.trVehicle(ride.vehicleName),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: GoogleFonts.poppins(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.textPrimary,
+                                  ),
+                                ),
+                                Text(
+                                  _formatRideDate(ride.completedAt, lang.isTamil),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: GoogleFonts.inter(
+                                    fontSize: 11,
+                                    color: AppColors.textMuted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
+                    const SizedBox(width: 8),
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
@@ -916,42 +977,50 @@ class _ActivityScreenState extends State<ActivityScreen> {
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Row(
-                        children: [
-                          const Icon(
-                            Icons.person_rounded,
-                            size: 14,
-                            color: Color(0xFF64748B),
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            lang.trDriver(ride.driverName),
-                            style: GoogleFonts.inter(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              color: const Color(0xFF334155),
+                      Expanded(
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.person_rounded,
+                              size: 14,
+                              color: Color(0xFF64748B),
                             ),
-                          ),
-                          const SizedBox(width: 8),
-                          Row(
-                            children: [
-                              const Icon(
-                                Icons.star_rounded,
-                                size: 13,
-                                color: Color(0xFFD97706),
-                              ),
-                              Text(
-                                '${ride.rating}.0',
+                            const SizedBox(width: 4),
+                            Flexible(
+                              child: Text(
+                                lang.trDriver(ride.driverName),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                                 style: GoogleFonts.inter(
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: const Color(0xFF92400E),
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: const Color(0xFF334155),
                                 ),
                               ),
-                            ],
-                          ),
-                        ],
+                            ),
+                            const SizedBox(width: 6),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.star_rounded,
+                                  size: 13,
+                                  color: Color(0xFFD97706),
+                                ),
+                                Text(
+                                  '${ride.rating}.0',
+                                  style: GoogleFonts.inter(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: const Color(0xFF92400E),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
+                      const SizedBox(width: 8),
                       Text(
                         '${lang.isTamil ? 'ரொக்கம்' : ride.paymentMethod} • ${ride.distanceKm.toStringAsFixed(1)} ${lang.tr('km')}',
                         style: GoogleFonts.inter(

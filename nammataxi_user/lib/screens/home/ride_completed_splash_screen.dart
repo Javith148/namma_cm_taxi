@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
+import '../../core/services/api_service.dart';
 import '../../core/services/storage_service.dart';
 import '../../models/ride_history_item.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/language_provider.dart';
 
 class RideCompletedSplashScreen extends StatefulWidget {
@@ -19,6 +21,9 @@ class RideCompletedSplashScreen extends StatefulWidget {
   final double distanceKm;
   final String? vehicleId;
   final String? rideOtp;
+  final String? driverPhoto;
+  final String? driverPhone;
+  final String? driverId;
 
   const RideCompletedSplashScreen({
     super.key,
@@ -34,6 +39,9 @@ class RideCompletedSplashScreen extends StatefulWidget {
     this.distanceKm = 1.8,
     this.vehicleId,
     this.rideOtp,
+    this.driverPhoto,
+    this.driverPhone,
+    this.driverId,
   });
 
   @override
@@ -96,6 +104,7 @@ class _RideCompletedSplashScreenState extends State<RideCompletedSplashScreen>
 
   Future<void> _persistCompletedRide() async {
     try {
+      final auth = Provider.of<AuthProvider>(context, listen: false);
       final item = RideHistoryItem(
         id: _rideRecordId,
         rideOtp: widget.rideOtp ?? '7392',
@@ -114,8 +123,35 @@ class _RideCompletedSplashScreenState extends State<RideCompletedSplashScreen>
         completedAt: DateTime.now(),
         status: 'Completed',
       );
+
+      // 1. Save to local storage cache
       await _storageService.saveCompletedRide(item);
-    } catch (_) {}
+
+      // 2. Persist to MySQL database table (namma_rides)
+      await ApiService.recordBooking({
+        'booking_id': _rideRecordId,
+        'user_name': auth.displayName,
+        'user_phone': auth.displayPhone,
+        'driver_name': widget.driverName,
+        'driver_phone': widget.driverPhone,
+        'driver_id': widget.driverId,
+        'vehicle_number': widget.vehicleNumber,
+        'pickup_address': widget.pickupLocation,
+        'drop_address': widget.dropLocation,
+        'vehicle_category': widget.vehicleName,
+        'vehicle_type_slug': widget.vehicleId ?? widget.vehicleName.toLowerCase(),
+        'fare_amount': widget.fare,
+        'distance_km': widget.distanceKm,
+        'payment_method': widget.paymentMethod,
+        'payment_status': 'completed',
+        'rating': _selectedRating,
+        'compliments': _selectedCompliments.toList(),
+        'status': 'completed',
+      });
+      debugPrint('✅ [RideCompleted] Ride persisted to MySQL DB & Local Storage: $_rideRecordId');
+    } catch (e) {
+      debugPrint('Error persisting completed ride: $e');
+    }
   }
 
   Future<void> _finishAndReturnHome() async {
@@ -280,32 +316,44 @@ class _RideCompletedSplashScreenState extends State<RideCompletedSplashScreen>
                                 color: const Color(0xFFDCFCE7),
                                 borderRadius: BorderRadius.circular(12),
                               ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const Icon(
-                                    Icons.check_circle_rounded,
-                                    size: 14,
-                                    color: Color(0xFF15803D),
-                                  ),
-                                  const SizedBox(width: 5),
-                                  Flexible(
-                                    child: Text(
-                                      widget.paymentMethod.contains('Razorpay')
+                              child: Builder(
+                                builder: (context) {
+                                  final isCash = widget.paymentMethod.toLowerCase().contains('cash');
+                                  final isRazorpay = widget.paymentMethod.toLowerCase().contains('razorpay');
+                                  final paymentLabel = isCash
+                                      ? 'Cash Payment'
+                                      : (isRazorpay
                                           ? 'Razorpay Paid'
-                                          : (widget.paymentMethod.contains('Cash')
-                                              ? 'Cash Paid'
-                                              : 'Wallet Paid'),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: GoogleFonts.inter(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w800,
+                                          : (widget.paymentMethod.isNotEmpty
+                                              ? widget.paymentMethod
+                                              : 'Cash'));
+
+                                  return Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        isCash
+                                            ? Icons.payments_rounded
+                                            : Icons.check_circle_rounded,
+                                        size: 14,
                                         color: const Color(0xFF15803D),
                                       ),
-                                    ),
-                                  ),
-                                ],
+                                      const SizedBox(width: 5),
+                                      Flexible(
+                                        child: Text(
+                                          paymentLabel,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: GoogleFonts.inter(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w800,
+                                            color: const Color(0xFF15803D),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  );
+                                },
                               ),
                             ),
                           ),
@@ -419,22 +467,45 @@ class _RideCompletedSplashScreenState extends State<RideCompletedSplashScreen>
                   ),
                   child: Column(
                     children: [
-                      // Driver Info Header
+                      // Driver Info Header with Photo
                       Row(
                         children: [
                           Container(
-                            width: 48,
-                            height: 48,
-                            decoration: const BoxDecoration(
+                            width: 52,
+                            height: 52,
+                            decoration: BoxDecoration(
                               shape: BoxShape.circle,
-                              color: Color(0xFFFFE082),
+                              color: const Color(0xFFFFE082),
+                              border: Border.all(color: const Color(0xFFF59E0B), width: 2),
                             ),
-                            child: const Center(
-                              child: Icon(
-                                Icons.person_rounded,
-                                color: Colors.black87,
-                                size: 28,
-                              ),
+                            child: ClipOval(
+                              child: (widget.driverPhoto != null && widget.driverPhoto!.isNotEmpty)
+                                  ? Image.network(
+                                      widget.driverPhoto!,
+                                      fit: BoxFit.cover,
+                                      width: 52,
+                                      height: 52,
+                                      errorBuilder: (_, __, ___) => Center(
+                                        child: Text(
+                                          widget.driverName.isNotEmpty ? widget.driverName[0].toUpperCase() : 'D',
+                                          style: GoogleFonts.poppins(
+                                            fontSize: 22,
+                                            fontWeight: FontWeight.w800,
+                                            color: Colors.black87,
+                                          ),
+                                        ),
+                                      ),
+                                    )
+                                  : Center(
+                                      child: Text(
+                                        widget.driverName.isNotEmpty ? widget.driverName[0].toUpperCase() : 'D',
+                                        style: GoogleFonts.poppins(
+                                          fontSize: 22,
+                                          fontWeight: FontWeight.w800,
+                                          color: Colors.black87,
+                                        ),
+                                      ),
+                                    ),
                             ),
                           ),
                           const SizedBox(width: 12),
@@ -495,7 +566,7 @@ class _RideCompletedSplashScreenState extends State<RideCompletedSplashScreen>
 
                       const SizedBox(height: 16),
                       Text(
-                        'How was your ride experience?',
+                        lang.isTamil ? 'உங்கள் பயண அனுபவம் எப்படி இருந்தது?' : 'How was your ride experience?',
                         style: GoogleFonts.poppins(
                           fontSize: 13.5,
                           fontWeight: FontWeight.w700,
@@ -538,7 +609,7 @@ class _RideCompletedSplashScreenState extends State<RideCompletedSplashScreen>
 
                       const SizedBox(height: 12),
 
-                      // Quick Compliment Chips (NO BORDERS)
+                      // Quick Compliment Chips
                       Wrap(
                         spacing: 6,
                         runSpacing: 6,

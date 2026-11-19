@@ -1,22 +1,15 @@
 class ApiConstants {
   // ---------------------------------------------------------------------------
-  // SERVER CONFIGURATION
+  // SERVER CONFIGURATION - DEDICATED SERVER ONLY
   // ---------------------------------------------------------------------------
-  /// Public ngrok tunnel URL
-  static const String serverUrl = 'https://f41e-2406-7400-ff03-30ab-95e8-6ee7-504c-f951.ngrok-free.app';
+  /// Public Live Server URL (All user requests route strictly through this server)
+  static const String serverUrl = 'https://pettiness-launder-cattishly.ngrok-free.dev';
 
-  /// Global Base URL for all APIs in Namma Taxi
+  /// Global Base URL for all APIs in Namma Taxi - Strictly Server
   static String get baseUrl {
-    final clean = serverUrl.endsWith('/')
-        ? serverUrl.substring(0, serverUrl.length - 1)
-        : serverUrl;
+    final clean = serverUrl.trim().replaceAll(RegExp(r'/+$'), '');
     return '$clean/api';
   }
-
-  // Local fallback hosts
-  static const String pcHost = '127.0.0.1';
-  static const String androidEmulatorHost = '10.0.2.2';
-  static const int port = 8000;
 
   // ---------------------------------------------------------------------------
   // API ENDPOINTS
@@ -29,12 +22,13 @@ class ApiConstants {
 
   // Live Ride Dispatch & Tracking Endpoints
   static const String bookRide = '/rides/book';
+  static const String recordRide = '/rides/record';
   static const String rideStatusBase = '/rides';
   static const String rideHistory = '/rides/history';
 
   // ---------------------------------------------------------------------------
   // TIMEOUTS
   // ---------------------------------------------------------------------------
-  static const Duration connectTimeout = Duration(seconds: 6);
-  static const Duration receiveTimeout = Duration(seconds: 8);
+  static const Duration connectTimeout = Duration(seconds: 10);
+  static const Duration receiveTimeout = Duration(seconds: 12);
 }

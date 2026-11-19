@@ -254,8 +254,9 @@ class _LocationSearchSheetState extends State<LocationSearchSheet> {
   Widget build(BuildContext context) {
     final lang = Provider.of<LanguageProvider>(context);
     final mediaQuery = MediaQuery.of(context);
-    final bottomInset = mediaQuery.viewInsets.bottom;
+    final viewInsetsBottom = mediaQuery.viewInsets.bottom;
     final screenHeight = mediaQuery.size.height;
+    final targetSheetHeight = ((screenHeight - viewInsetsBottom) * 0.90).clamp(320.0, screenHeight * 0.88);
 
     // Filter displayed locations
     List<LocationItem> displayed;
@@ -277,24 +278,26 @@ class _LocationSearchSheetState extends State<LocationSearchSheet> {
     displayed = displayed.take(5).toList();
 
     return Padding(
-      padding: EdgeInsets.only(bottom: bottomInset),
-      child: Container(
-        constraints: BoxConstraints(maxHeight: screenHeight * 0.85),
-        decoration: const BoxDecoration(
-          color: AppColors.white,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Top Drag Handle & Header Section
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
+      padding: EdgeInsets.only(bottom: viewInsetsBottom),
+      child: SizedBox(
+        height: targetSheetHeight,
+        child: Container(
+          decoration: const BoxDecoration(
+            color: AppColors.white,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+          ),
+          child: SafeArea(
+            top: false,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Top Drag Handle & Header Section
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
                   // Pull pill
                   Center(
                     child: Container(
@@ -339,6 +342,8 @@ class _LocationSearchSheetState extends State<LocationSearchSheet> {
                               widget.isPickup
                                   ? lang.tr('pickupLocation')
                                   : lang.tr('dropLocation'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: GoogleFonts.poppins(
                                 fontSize: 18,
                                 fontWeight: FontWeight.w700,
@@ -349,6 +354,8 @@ class _LocationSearchSheetState extends State<LocationSearchSheet> {
                               widget.isPickup
                                   ? (lang.isTamil ? '${widget.currentCity}-ல் ஏறும் இடத்தைத் தேர்ந்தெடுக்கவும்' : 'Select pickup point in ${widget.currentCity}')
                                   : (lang.isTamil ? '${widget.currentCity}-ல் இறங்கும் இடத்தைத் தேர்ந்தெடுக்கவும்' : 'Select destination in ${widget.currentCity}'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: GoogleFonts.inter(
                                 fontSize: 12,
                                 color: AppColors.textSecondary,
@@ -526,6 +533,8 @@ class _LocationSearchSheetState extends State<LocationSearchSheet> {
                                     children: [
                                       Text(
                                         lang.isTamil ? 'வரைபடத்தில் தேர்வு' : 'Pin on Map',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
                                         style: GoogleFonts.poppins(
                                           fontSize: 12,
                                           fontWeight: FontWeight.w700,
@@ -533,7 +542,7 @@ class _LocationSearchSheetState extends State<LocationSearchSheet> {
                                         ),
                                       ),
                                       Text(
-                                        lang.isTamil ? 'நேரலையாக தேர்வு செய்க' : 'Pick live on Google Map',
+                                        lang.isTamil ? 'நேரலையாக தேர்வு செய்க' : 'Pick live on Map',
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: GoogleFonts.inter(
@@ -601,6 +610,8 @@ class _LocationSearchSheetState extends State<LocationSearchSheet> {
                                     children: [
                                       Text(
                                         lang.isTamil ? 'தற்போதைய இடம்' : 'Current GPS',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
                                         style: GoogleFonts.poppins(
                                           fontSize: 12,
                                           fontWeight: FontWeight.w700,
@@ -633,27 +644,32 @@ class _LocationSearchSheetState extends State<LocationSearchSheet> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                        _query.isEmpty
-                            ? (_recentLocations.isNotEmpty
-                                  ? (lang.isTamil ? 'சமீபத்திய இடங்கள்' : 'RECENT LOCATIONS')
-                                  : (widget.isPickup
-                                        ? (lang.isTamil ? '${widget.currentCity.toUpperCase()}-ல் பிரபலமான இடங்கள்' : 'POPULAR HUBS IN ${widget.currentCity.toUpperCase()}')
-                                        : (lang.isTamil ? 'பிரபலமான இடங்கள்' : 'POPULAR DESTINATIONS WITHIN 10 KM')))
-                            : (_isSearching
-                                  ? (lang.isTamil ? 'தேடுகிறது...' : 'SEARCHING IN ${widget.currentCity.toUpperCase()}...')
-                                  : (_realtimeResults.isNotEmpty
-                                        ? (lang.isTamil ? 'முடிவுகள் (${displayed.length})' : 'RESULTS (${displayed.length})')
-                                        : (lang.isTamil ? 'தேடல் முடிவுகள்' : 'SEARCH RESULTS'))),
-                        style: GoogleFonts.inter(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 0.8,
-                          color: _isSearching
-                              ? AppColors.primaryRed
-                              : AppColors.textMuted,
+                      Expanded(
+                        child: Text(
+                          _query.isEmpty
+                              ? (_recentLocations.isNotEmpty
+                                    ? (lang.isTamil ? 'சமீபத்திய இடங்கள்' : 'RECENT LOCATIONS')
+                                    : (widget.isPickup
+                                          ? (lang.isTamil ? '${widget.currentCity.toUpperCase()}-ல் பிரபலமான இடங்கள்' : 'POPULAR HUBS IN ${widget.currentCity.toUpperCase()}')
+                                          : (lang.isTamil ? 'பிரபலமான இடங்கள்' : 'POPULAR DESTINATIONS')))
+                              : (_isSearching
+                                    ? (lang.isTamil ? 'தேடுகிறது...' : 'SEARCHING IN ${widget.currentCity.toUpperCase()}...')
+                                    : (_realtimeResults.isNotEmpty
+                                          ? (lang.isTamil ? 'முடிவுகள் (${displayed.length})' : 'RESULTS (${displayed.length})')
+                                          : (lang.isTamil ? 'தேடல் முடிவுகள்' : 'SEARCH RESULTS'))),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.inter(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.8,
+                            color: _isSearching
+                                ? AppColors.primaryRed
+                                : AppColors.textMuted,
+                          ),
                         ),
                       ),
+                      const SizedBox(width: 8),
                       if (_query.isEmpty)
                         Text(
                           '${displayed.length} places',
@@ -672,9 +688,10 @@ class _LocationSearchSheetState extends State<LocationSearchSheet> {
             // Results List / Empty State inside Expanded
             Expanded(
               child: displayed.isEmpty && !_isSearching
-                  ? Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(24),
+                  ? SingleChildScrollView(
+                      physics: const BouncingScrollPhysics(),
+                      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+                      child: Center(
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
@@ -705,6 +722,7 @@ class _LocationSearchSheetState extends State<LocationSearchSheet> {
                             const SizedBox(height: 4),
                             Text(
                               'No exact match found in ${widget.currentCity}. Tap below to use this address.',
+                              textAlign: TextAlign.center,
                               style: GoogleFonts.inter(
                                 fontSize: 12,
                                 color: AppColors.textSecondary,
@@ -799,6 +817,8 @@ class _LocationSearchSheetState extends State<LocationSearchSheet> {
                                     children: [
                                       Text(
                                         lang.trLocation(item.title),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
                                         style: GoogleFonts.poppins(
                                           fontSize: 14,
                                           fontWeight: FontWeight.w600,
@@ -828,6 +848,8 @@ class _LocationSearchSheetState extends State<LocationSearchSheet> {
           ],
         ),
       ),
-    );
+    ),
+  ),
+);
   }
 }

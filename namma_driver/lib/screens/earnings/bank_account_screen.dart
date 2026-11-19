@@ -84,16 +84,6 @@ class _BankAccountScreenState extends State<BankAccountScreen> {
   Future<void> _saveBank() async {
     if (!_formKey.currentState!.validate()) return;
 
-    if (_passbookImage == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Please upload a photo of your Bank Passbook or Cancelled Cheque'),
-          backgroundColor: AppColors.error,
-        ),
-      );
-      return;
-    }
-
     setState(() => _isSaving = true);
 
     final bankProvider = Provider.of<BankProvider>(context, listen: false);
@@ -106,7 +96,7 @@ class _BankAccountScreenState extends State<BankAccountScreen> {
       ifscCode: _ifscController.text.trim().toUpperCase(),
       bankName: _bankNameController.text.trim(),
       branchName: _branchController.text.trim(),
-      passbookPhotoPath: _passbookImage!.path,
+      passbookPhotoPath: _passbookImage?.path ?? '',
     );
 
     setState(() => _isSaving = false);
@@ -114,7 +104,7 @@ class _BankAccountScreenState extends State<BankAccountScreen> {
     if (success && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('✅ Bank Account & Passbook details saved successfully!'),
+          content: Text('✅ Bank Account details saved successfully!'),
           backgroundColor: AppColors.success,
         ),
       );
@@ -154,7 +144,7 @@ class _BankAccountScreenState extends State<BankAccountScreen> {
                     const SizedBox(width: 12),
                     Expanded(
                       child: Text(
-                        'Provide your bank account details and passbook photo to receive instant daily earnings payouts with 0% deduction.',
+                        'Provide your bank account details to receive instant daily earnings payouts with 0% deduction via Razorpay Payout.',
                         style: GoogleFonts.inter(
                           fontSize: 12,
                           color: AppColors.textPrimary,
@@ -264,105 +254,7 @@ class _BankAccountScreenState extends State<BankAccountScreen> {
                     (val == null || val.trim().isEmpty) ? 'Enter branch name' : null,
               ),
 
-              const SizedBox(height: 24),
-
-              // Bank Passbook Photo Upload
-              Text(
-                'Upload Bank Passbook / Cheque',
-                style: GoogleFonts.poppins(fontSize: 14, fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'Upload the front page of your bank passbook showing your name, account number, and IFSC code clearly.',
-                style: GoogleFonts.inter(fontSize: 11, color: AppColors.textSecondary),
-              ),
-
-              const SizedBox(height: 12),
-
-              InkWell(
-                onTap: _pickPassbook,
-                borderRadius: BorderRadius.circular(16),
-                child: Container(
-                  width: double.infinity,
-                  height: 160,
-                  decoration: BoxDecoration(
-                    color: AppColors.white,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(
-                      color: _passbookImage != null ? AppColors.success : AppColors.border,
-                      width: 1.5,
-                    ),
-                  ),
-                  child: _passbookImage != null
-                      ? Stack(
-                          children: [
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(15),
-                              child: Image.file(
-                                _passbookImage!,
-                                width: double.infinity,
-                                height: double.infinity,
-                                fit: BoxFit.cover,
-                              ),
-                            ),
-                            Positioned(
-                              top: 8,
-                              right: 8,
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                decoration: BoxDecoration(
-                                  color: Colors.black87,
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    const Icon(Icons.edit, color: Colors.white, size: 14),
-                                    const SizedBox(width: 4),
-                                    Text(
-                                      'Change Photo',
-                                      style: GoogleFonts.inter(fontSize: 11, color: Colors.white),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ],
-                        )
-                      : Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(12),
-                              decoration: const BoxDecoration(
-                                color: AppColors.yellowLight,
-                                shape: BoxShape.circle,
-                              ),
-                              child: const Icon(
-                                Icons.camera_alt_rounded,
-                                color: AppColors.secondaryRed,
-                                size: 30,
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            Text(
-                              'Tap to Capture or Upload Passbook Photo',
-                              style: GoogleFonts.poppins(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.textPrimary,
-                              ),
-                            ),
-                            Text(
-                              'Supports Camera Photo & Gallery Images',
-                              style: GoogleFonts.inter(fontSize: 11, color: AppColors.textMuted),
-                            ),
-                          ],
-                        ),
-                ),
-              ),
-
-              const SizedBox(height: 32),
+              const SizedBox(height: 28),
 
               // Save Button
               SizedBox(

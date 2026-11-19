@@ -287,6 +287,17 @@
                 </span>
             </a>
 
+            <!-- 5b. App Banners -->
+            <a href="{{ url('/admin/banners') }}" class="flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all {{ request()->is('admin/banners*') ? 'nav-pill-active font-bold' : 'text-slate-600 dark:text-zinc-400 hover:text-red-700 dark:hover:text-white hover:bg-amber-50/70 dark:hover:bg-zinc-900' }}">
+                <div class="flex items-center gap-3">
+                    <i class="fa-solid fa-images w-4 text-center text-sm {{ request()->is('admin/banners*') ? 'text-white' : 'text-slate-400' }}"></i>
+                    <span>Banners</span>
+                </div>
+                <span class="text-[11px] font-bold px-2 py-0.5 rounded-full {{ request()->is('admin/banners*') ? 'bg-white/25 text-white' : 'bg-[#F4F5F7] dark:bg-zinc-800 text-slate-600 dark:text-zinc-300' }}">
+                    {{ \App\Models\NammaBanner::count() }}
+                </span>
+            </a>
+
             <!-- 6. Notifications -->
             <a href="{{ url('/admin/notifications') }}" class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all {{ request()->is('admin/notifications*') ? 'nav-pill-active font-bold' : 'text-slate-600 dark:text-zinc-400 hover:text-red-700 dark:hover:text-white hover:bg-amber-50/70 dark:hover:bg-zinc-900' }}">
                 <i class="fa-solid fa-bullhorn w-4 text-center text-sm {{ request()->is('admin/notifications*') ? 'text-white' : 'text-slate-400' }}"></i>
@@ -329,17 +340,7 @@
                 <span>Pricing & Fares</span>
             </a>
 
-            <!-- 10. Settings & Admin -->
-            <a href="{{ url('/admin/settings/taxi') }}" class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all {{ request()->is('admin/settings/taxi*') ? 'nav-pill-active font-bold' : 'text-slate-600 dark:text-zinc-400 hover:text-red-700 dark:hover:text-white hover:bg-amber-50/70 dark:hover:bg-zinc-900' }}">
-                <i class="fa-solid fa-sliders w-4 text-center text-sm {{ request()->is('admin/settings/taxi*') ? 'text-white' : 'text-slate-400' }}"></i>
-                <span>Namma CM Taxi Settings</span>
-            </a>
-
-            <a href="{{ url('/admin/settings/driver') }}" class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all {{ request()->is('admin/settings/driver*') ? 'nav-pill-active font-bold' : 'text-slate-600 dark:text-zinc-400 hover:text-red-700 dark:hover:text-white hover:bg-amber-50/70 dark:hover:bg-zinc-900' }}">
-                <i class="fa-solid fa-gears w-4 text-center text-sm {{ request()->is('admin/settings/driver*') ? 'text-white' : 'text-slate-400' }}"></i>
-                <span>Namma Driver Settings</span>
-            </a>
-
+            <!-- 10. Admin Team -->
             <a href="{{ url('/admin/admins') }}" class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all {{ request()->is('admin/admins*') ? 'nav-pill-active font-bold' : 'text-slate-600 dark:text-zinc-400 hover:text-red-700 dark:hover:text-white hover:bg-amber-50/70 dark:hover:bg-zinc-900' }}">
                 <i class="fa-solid fa-user-shield w-4 text-center text-sm {{ request()->is('admin/admins*') ? 'text-white' : 'text-slate-400' }}"></i>
                 <span>Admin Management</span>
@@ -414,9 +415,6 @@
                         </div>
                         <a href="{{ url('/admin/admins') }}" class="flex items-center gap-2.5 px-3.5 py-2 text-slate-700 dark:text-slate-300 hover:bg-amber-50/70 dark:hover:bg-slate-800">
                             <i class="fa-solid fa-user-shield text-amber-500"></i> Admin Team
-                        </a>
-                        <a href="{{ url('/admin/settings/taxi') }}" class="flex items-center gap-2.5 px-3.5 py-2 text-slate-700 dark:text-slate-300 hover:bg-amber-50/70 dark:hover:bg-slate-800">
-                            <i class="fa-solid fa-sliders text-amber-500"></i> Settings
                         </a>
                         <div class="border-t border-amber-100/70 dark:border-slate-800 my-1"></div>
                         <a href="{{ url('/logout') }}" onclick="sessionStorage.removeItem('namma_admin_tab_active')" class="flex items-center gap-2.5 px-3.5 py-2 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 font-semibold">

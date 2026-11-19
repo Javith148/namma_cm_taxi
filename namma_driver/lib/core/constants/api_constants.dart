@@ -3,61 +3,26 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 
 class ApiConstants {
   // ---------------------------------------------------------------------------
-  // SERVER CONFIGURATION
+  // SERVER CONFIGURATION - DEDICATED SERVER ONLY
   // ---------------------------------------------------------------------------
-  /// Public ngrok tunnel URL specified for Namma Driver
-  static const String publicNgrok = ' https://f41e-2406-7400-ff03-30ab-95e8-6ee7-504c-f951.ngrok-free.app';
+  /// Public Live Server URL (All driver requests route strictly through this server)
+  static const String publicNgrok = 'https://pettiness-launder-cattishly.ngrok-free.dev';
 
-  // Local fallback hosts
-  static const String pcHost = '127.0.0.1';
-  static const String androidEmulatorHost = '10.0.2.2';
-  static const String lanHost = '192.168.0.4';
-  static const int port = 8000;
-
-  /// Candidate URLs for automatic discovery across ngrok, physical phone LAN, emulator, and desktop
+  /// Candidate URLs strictly pointing to the dedicated server
   static List<String> get candidateUrls {
-    final cleanNgrok = publicNgrok.trim().replaceAll(RegExp(r'/+$'), '');
-    if (kIsWeb) {
-      return [
-        if (cleanNgrok.isNotEmpty) '$cleanNgrok/api',
-        'http://$pcHost:$port/api',
-      ];
-    }
-    try {
-      if (Platform.isAndroid) {
-        return [
-          if (cleanNgrok.isNotEmpty) '$cleanNgrok/api',
-          'http://$lanHost:$port/api',
-          'http://$androidEmulatorHost:$port/api',
-          'http://$pcHost:$port/api',
-        ];
-      }
-    } catch (_) {}
+    final clean = publicNgrok.trim().replaceAll(RegExp(r'/+$'), '');
     return [
-      if (cleanNgrok.isNotEmpty) '$cleanNgrok/api',
-      'http://$pcHost:$port/api',
-      'http://$lanHost:$port/api',
-      'http://$androidEmulatorHost:$port/api',
+      if (clean.isNotEmpty) '$clean/api',
     ];
   }
 
-  /// Primary server URL: uses active publicNgrok first, falling back to local/emulator host
+  /// Primary server URL: uses active publicNgrok strictly
   static String get serverUrl {
-    final cleanNgrok = publicNgrok.trim().replaceAll(RegExp(r'/+$'), '');
-    if (cleanNgrok.isNotEmpty) return cleanNgrok;
-    if (kIsWeb) return 'http://$pcHost:$port';
-    try {
-      if (Platform.isAndroid) {
-        return 'http://$androidEmulatorHost:$port';
-      }
-      if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
-        return 'http://$pcHost:$port';
-      }
-    } catch (_) {}
-    return 'http://$pcHost:$port';
+    final clean = publicNgrok.trim().replaceAll(RegExp(r'/+$'), '');
+    return clean;
   }
 
-  /// Global Base URL for all APIs in Namma Driver
+  /// Global Base URL for all APIs in Namma Driver - Strictly Server
   static String get baseUrl => '$serverUrl/api';
 
   // ---------------------------------------------------------------------------
@@ -106,4 +71,7 @@ class ApiConstants {
   static const String completeRide = '/driver/rides/complete';
   static const String getTripHistory = '/driver/trips/history';
   static const String getTripDetails = '/driver/trips/details';
+  static const String getRatings = '/driver/ratings';
+  static const String getEarnings = '/driver/earnings';
+  static const String withdrawWallet = '/driver/wallet/withdraw';
 }

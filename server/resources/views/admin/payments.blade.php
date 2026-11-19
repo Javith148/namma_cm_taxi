@@ -14,7 +14,7 @@
                 <span class="text-[11px] font-bold uppercase tracking-wider text-red-600">Financial Transactions</span>
             </div>
             <h2 class="text-lg font-extrabold text-slate-900 dark:text-white mt-1">Payments & Revenue Reports</h2>
-            <p class="text-xs text-slate-500 dark:text-zinc-400">Trip fare collections and driver KYC fee transactions from database</p>
+            <p class="text-xs text-slate-500 dark:text-zinc-400">Trip fare collections and payment transactions from database</p>
         </div>
 
         <div class="flex flex-wrap items-center gap-2.5">
@@ -33,7 +33,7 @@
     </div>
 
     <!-- Summary KPI Cards -->
-    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div class="bg-white dark:bg-zinc-900 p-5 rounded-[24px] border border-amber-100/80 dark:border-zinc-800 flex items-center justify-between">
             <div>
                 <p class="text-xs font-semibold text-slate-500">Total Collected</p>
@@ -51,16 +51,6 @@
             </div>
             <div class="w-11 h-11 rounded-2xl bg-amber-50 dark:bg-amber-950/40 text-amber-600 flex items-center justify-center text-base">
                 <i class="fa-solid fa-taxi"></i>
-            </div>
-        </div>
-
-        <div class="bg-white dark:bg-zinc-900 p-5 rounded-[24px] border border-amber-100/80 dark:border-zinc-800 flex items-center justify-between">
-            <div>
-                <p class="text-xs font-semibold text-slate-500">Driver KYC Fees</p>
-                <h3 class="text-2xl font-extrabold text-slate-900 dark:text-white mt-1">₹{{ number_format($summary['onboarding_amount'], 2) }}</h3>
-            </div>
-            <div class="w-11 h-11 rounded-2xl bg-red-50 dark:bg-red-950/40 text-red-600 flex items-center justify-center text-base">
-                <i class="fa-solid fa-id-card"></i>
             </div>
         </div>
 
@@ -86,7 +76,6 @@
             <select name="type" class="py-2.5 px-3 text-xs font-semibold">
                 <option value="all" {{ request('type', 'all') === 'all' ? 'selected' : '' }}>All Categories</option>
                 <option value="ride" {{ request('type') === 'ride' ? 'selected' : '' }}>Trip Fares</option>
-                <option value="onboarding" {{ request('type') === 'onboarding' ? 'selected' : '' }}>Driver KYC Fees</option>
             </select>
 
             <select name="status" class="py-2.5 px-3 text-xs font-semibold">

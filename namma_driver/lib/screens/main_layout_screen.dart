@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../core/constants/app_colors.dart';
+import '../providers/auth_provider.dart';
+import '../providers/earnings_provider.dart';
+import '../providers/language_provider.dart';
 import '../providers/navigation_provider.dart';
 import 'duty/duty_radar_screen.dart';
 import 'earnings/earnings_screen.dart';
@@ -22,6 +25,7 @@ class MainLayoutScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final navProvider = Provider.of<NavigationProvider>(context);
+    final lang = Provider.of<LanguageProvider>(context);
 
     return Scaffold(
       body: IndexedStack(
@@ -44,36 +48,45 @@ class MainLayoutScreen extends StatelessWidget {
         ),
         child: NavigationBar(
           selectedIndex: navProvider.currentIndex,
-          onDestinationSelected: (index) => navProvider.setIndex(index),
+          onDestinationSelected: (index) {
+            navProvider.setIndex(index);
+            if (index == 1) {
+              final auth = Provider.of<AuthProvider>(context, listen: false);
+              Provider.of<EarningsProvider>(context, listen: false).fetchLiveEarnings(
+                phone: auth.driverPhone ?? auth.currentDriver?.phone,
+                driverId: auth.currentDriver?.id,
+              );
+            }
+          },
           backgroundColor: AppColors.white,
           indicatorColor: AppColors.primaryYellow.withOpacity(0.35),
           elevation: 0,
           labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-          destinations: const [
+          destinations: [
             NavigationDestination(
-              icon: Icon(Icons.explore_outlined, color: AppColors.textSecondary),
-              selectedIcon: Icon(Icons.explore_rounded, color: AppColors.secondaryRed),
-              label: 'Radar',
+              icon: const Icon(Icons.explore_outlined, color: AppColors.textSecondary),
+              selectedIcon: const Icon(Icons.explore_rounded, color: AppColors.secondaryRed),
+              label: lang.tr('radar'),
             ),
             NavigationDestination(
-              icon: Icon(Icons.account_balance_wallet_outlined, color: AppColors.textSecondary),
-              selectedIcon: Icon(Icons.account_balance_wallet_rounded, color: AppColors.secondaryRed),
-              label: 'Earnings',
+              icon: const Icon(Icons.account_balance_wallet_outlined, color: AppColors.textSecondary),
+              selectedIcon: const Icon(Icons.account_balance_wallet_rounded, color: AppColors.secondaryRed),
+              label: lang.tr('earnings'),
             ),
             NavigationDestination(
-              icon: Icon(Icons.history_rounded, color: AppColors.textSecondary),
-              selectedIcon: Icon(Icons.history_rounded, color: AppColors.secondaryRed),
-              label: 'Trips',
+              icon: const Icon(Icons.history_rounded, color: AppColors.textSecondary),
+              selectedIcon: const Icon(Icons.history_rounded, color: AppColors.secondaryRed),
+              label: lang.tr('trips'),
             ),
             NavigationDestination(
-              icon: Icon(Icons.star_outline_rounded, color: AppColors.textSecondary),
-              selectedIcon: Icon(Icons.star_rounded, color: AppColors.secondaryRed),
-              label: 'Ratings',
+              icon: const Icon(Icons.star_outline_rounded, color: AppColors.textSecondary),
+              selectedIcon: const Icon(Icons.star_rounded, color: AppColors.secondaryRed),
+              label: lang.tr('ratings'),
             ),
             NavigationDestination(
-              icon: Icon(Icons.person_outline_rounded, color: AppColors.textSecondary),
-              selectedIcon: Icon(Icons.person_rounded, color: AppColors.secondaryRed),
-              label: 'Account',
+              icon: const Icon(Icons.person_outline_rounded, color: AppColors.textSecondary),
+              selectedIcon: const Icon(Icons.person_rounded, color: AppColors.secondaryRed),
+              label: lang.tr('account'),
             ),
           ],
         ),

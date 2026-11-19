@@ -54,6 +54,23 @@ class ApiService {
     return _dioInstance!;
   }
 
+  /// Sends POST request strictly to dedicated server URL
+  static Future<Response<dynamic>> safePost(
+    String path, {
+    dynamic data,
+    Map<String, dynamic>? queryParameters,
+  }) async {
+    return await dio.post(path, data: data, queryParameters: queryParameters);
+  }
+
+  /// Sends GET request strictly to dedicated server URL
+  static Future<Response<dynamic>> safeGet(
+    String path, {
+    Map<String, dynamic>? queryParameters,
+  }) async {
+    return await dio.get(path, queryParameters: queryParameters);
+  }
+
   /// 1. Register User in MySQL Database via Laravel API + Save 30-Day JWT Token
   /// Endpoint: POST /api/register
   static Future<Map<String, dynamic>> registerUser({
@@ -64,7 +81,7 @@ class ApiService {
     required String dob,
   }) async {
     try {
-      final response = await dio.post(
+      final response = await safePost(
         ApiConstants.register,
         data: {
           'name': name.trim(),
@@ -142,7 +159,7 @@ class ApiService {
     required String name,
   }) async {
     try {
-      final response = await dio.post(
+      final response = await safePost(
         ApiConstants.login,
         data: {
           'phone': phone.trim(),
@@ -204,7 +221,7 @@ class ApiService {
   /// Endpoint: GET /api/users
   static Future<List<dynamic>> getUsers() async {
     try {
-      final response = await dio.get(ApiConstants.users);
+      final response = await safeGet(ApiConstants.users);
       if (response.statusCode == 200 && response.data is Map) {
         return (response.data['data'] as List<dynamic>?) ?? [];
       }
@@ -219,7 +236,7 @@ class ApiService {
   /// Endpoint: GET /api/check
   static Future<bool> isServerOnline() async {
     try {
-      final response = await dio.get(ApiConstants.check);
+      final response = await safeGet(ApiConstants.check);
       return response.statusCode == 200;
     } catch (_) {
       return false;
@@ -235,7 +252,7 @@ class ApiService {
         queryParams['phone'] = phone.trim();
       }
 
-      final response = await dio.get(
+      final response = await safeGet(
         ApiConstants.profile,
         queryParameters: queryParams.isNotEmpty ? queryParams : null,
       );
@@ -335,7 +352,7 @@ class ApiService {
   /// Endpoint: POST /api/rides/book
   static Future<Map<String, dynamic>> bookRide(Map<String, dynamic> payload) async {
     try {
-      final response = await dio.post(
+      final response = await safePost(
         ApiConstants.bookRide,
         data: payload,
       );
@@ -358,7 +375,7 @@ class ApiService {
   /// Endpoint: GET /api/rides/{bookingId}/status
   static Future<Map<String, dynamic>?> getRideStatus(String bookingId) async {
     try {
-      final response = await dio.get('${ApiConstants.rideStatusBase}/$bookingId/status');
+      final response = await safeGet('${ApiConstants.rideStatusBase}/$bookingId/status');
       if (response.statusCode == 200 && response.data is Map) {
         return Map<String, dynamic>.from(response.data as Map);
       }
@@ -378,5 +395,132 @@ class ApiService {
       debugPrint('ApiService.cancelRideRequest note: $e');
       return false;
     }
+  }
+
+  /// 9a. Update Ride Payment Method (Cash or Online) in DB
+  /// Endpoint: POST /api/rides/{bookingId}/payment
+  static Future<bool> updateRidePayment(String bookingId, {required String paymentMethod}) async {
+    try {
+      final response = await safePost(
+        '${ApiConstants.rideStatusBase}/$bookingId/payment',
+        data: {'payment_method': paymentMethod},
+      );
+      return response.statusCode == 200;
+    } catch (e) {
+      debugPrint('ApiService.updateRidePayment note: $e');
+      return false;
+    }
+  }
+
+  /// 9b. Record / Store Booking History in MySQL Database (Normal or Rental Booking)
+  /// Endpoint: POST /api/rides/record
+  static Future<Map<String, dynamic>> recordBooking(Map<String, dynamic> payload) async {
+    try {
+      final response = await dio.post(
+        ApiConstants.recordRide,
+        data: payload,
+      );
+      if (response.statusCode == 200 && response.data is Map) {
+        return Map<String, dynamic>.from(response.data as Map);
+      }
+    } catch (e) {
+      debugPrint('ApiService.recordBooking note: $e');
+    }
+    return {'status': false, 'message': 'Failed to record booking in DB'};
+  }
+
+  /// 9c. Fetch User Ride & Booking History from MySQL Database
+  /// Endpoint: GET /api/rides/history?phone=...
+  static Future<List<Map<String, dynamic>>> getUserRideHistory(String phone) async {
+    try {
+      final response = await dio.get(
+        ApiConstants.rideHistory,
+        queryParameters: phone.isNotEmpty ? {'phone': phone} : null,
+      );
+      if (response.statusCode == 200 && response.data is Map && response.data['data'] is List) {
+        return List<Map<String, dynamic>>.from(
+          (response.data['data'] as List).whereType<Map<String, dynamic>>(),
+        );
+      }
+    } catch (e) {
+      debugPrint('ApiService.getUserRideHistory note: $e');
+    }
+    return [];
+  }
+
+  /// 10. Save User Location (Home or Work) in MySQL Database
+  /// Endpoint: POST /api/user/save-location
+  static Future<bool> saveUserLocation({
+    required String phone,
+    required String type,
+    required String address,
+    double? latitude,
+    double? longitude,
+  }) async {
+    try {
+      final response = await dio.post(
+        '${ApiConstants.baseUrl}/user/save-location',
+        data: {
+          'phone': phone,
+          'type': type,
+          'address': address,
+          'latitude': latitude,
+          'longitude': longitude,
+        },
+      );
+      return response.statusCode == 200 && response.data['status'] == true;
+    } catch (e) {
+      debugPrint('ApiService.saveUserLocation note: $e');
+      return false;
+    }
+  }
+
+  /// 11. Retrieve Saved User Locations (Home & Work) from Database
+  /// Endpoint: GET /api/user/saved-locations?phone=...
+  static Future<List<Map<String, dynamic>>> getSavedLocations(String phone) async {
+    try {
+      final response = await dio.get(
+        '${ApiConstants.baseUrl}/user/saved-locations',
+        queryParameters: {'phone': phone},
+      );
+      if (response.statusCode == 200 && response.data is Map && response.data['data'] is List) {
+        return List<Map<String, dynamic>>.from(
+          (response.data['data'] as List).whereType<Map<String, dynamic>>(),
+        );
+      }
+    } catch (e) {
+      debugPrint('ApiService.getSavedLocations note: $e');
+    }
+    return [];
+  }
+
+  /// 12. Fetch Active Promo Banners for Home Screen Carousel
+  /// Endpoint: GET /api/banners
+  static Future<List<Map<String, dynamic>>> getActiveBanners() async {
+    try {
+      final response = await dio.get('${ApiConstants.baseUrl}/banners');
+      if (response.statusCode == 200 && response.data is Map && response.data['data'] is List) {
+        return List<Map<String, dynamic>>.from(
+          (response.data['data'] as List).whereType<Map<String, dynamic>>(),
+        );
+      }
+    } catch (e) {
+      debugPrint('ApiService.getActiveBanners note: $e');
+    }
+    return [];
+  }
+
+  /// 13. Fetch Live Fares & Car Rental Pricing from Database
+  /// Endpoint: GET /api/fares
+  static Future<Map<String, dynamic>> getLiveFares() async {
+    try {
+      final response = await dio.get('${ApiConstants.baseUrl}/fares');
+      if (response.statusCode == 200 && response.data is Map) {
+        return Map<String, dynamic>.from(response.data as Map);
+      }
+    } catch (e) {
+      debugPrint('ApiService.getLiveFares note: $e');
+    }
+    return {};
   }
 }

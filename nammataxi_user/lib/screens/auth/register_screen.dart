@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/localization/language_selector_sheet.dart';
 import '../../core/services/api_service.dart';
+import '../../core/services/notification_service.dart';
 import '../../core/services/sim_verification_service.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/language_provider.dart';
@@ -106,8 +107,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
         _isLoading = false;
         _phoneServerError = simResult.errorMessage ??
             (lang.isTamil
-                ? 'இந்த மொபைல் எண் ($phone) உங்கள் போனில் உள்ள சிம் கார்டுடன் பொருந்தவில்லை! உங்கள் போனில் உள்ள எண்ணை மட்டுமே பதிவு செய்ய முடியும்.'
-                : 'The entered mobile number ($phone) does not match the SIM card on this device.');
+                ? 'உள்ளிட்ட மொபைல் எண் உங்கள் போனில் உள்ள சிம் கார்டுடன் பொருந்தவில்லை! உங்கள் போனில் உள்ள எண்ணை மட்டுமே பதிவு செய்ய முடியும்.'
+                : 'The entered mobile number does not match the SIM card on this device.');
       });
       _formKey.currentState?.validate();
       HapticFeedback.vibrate();
@@ -158,30 +159,15 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
     if (!mounted) return;
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Row(
-          children: [
-            const Icon(Icons.verified_user_rounded, color: Colors.black),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                lang.isTamil
-                    ? 'சிம் சரிபார்க்கப்பட்டது! வணக்கம், $name! கணக்கு வெற்றிகரமாக உருவாக்கப்பட்டது.'
-                    : 'SIM Verified! Welcome, $name! Account created successfully.',
-                style: GoogleFonts.inter(
-                  fontWeight: FontWeight.w700,
-                  color: Colors.black,
-                ),
-              ),
-            ),
-          ],
-        ),
-        backgroundColor: AppColors.primaryYellow,
-        duration: const Duration(seconds: 2),
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-      ),
+    // 🔔 Trigger Registration Successful Heads-Up Push Notification (No SnackBar)
+    NotificationService.instance.showPushBanner(
+      id: 1006,
+      title: lang.isTamil ? '🚕 கணக்கு வெற்றிகரமாக உருவாக்கப்பட்டது!' : '🚕 Registration Successful!',
+      body: lang.isTamil
+          ? 'வணக்கம், $name! நம்ம CM Taxi-க்கு உங்களை அன்புடன் வரவேற்கிறோம்.'
+          : 'Welcome, $name! Your account has been registered successfully with Namma CM Taxi.',
+      summaryText: 'Registration',
+      payload: 'REGISTER_SUCCESS',
     );
 
     // Directly navigate to Homepage (MainLayoutScreen)
@@ -225,38 +211,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     alignment: Alignment.topRight,
                     child: LanguageSelectorButton(),
                   ),
-                  const SizedBox(height: 8),
-
-                  // Namma Taxi Circular Badge
-                  Container(
-                    width: 86,
-                    height: 86,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: AppColors.white,
-                      border: Border.all(
-                        color: AppColors.secondaryRed,
-                        width: 3,
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.15),
-                          blurRadius: 12,
-                          offset: const Offset(0, 4),
-                        ),
-                      ],
-                    ),
-                    child: ClipOval(
-                      child: Image.asset(
-                        'assets/images/app_logo.png',
-                        fit: BoxFit.cover,
-                        width: 86,
-                        height: 86,
-                      ),
-                    ),
-                  ),
-
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 12),
 
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
@@ -356,6 +311,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         textInputAction: TextInputAction.next,
                         decoration: InputDecoration(
                           hintText: lang.tr('fullNameHint'),
+                          errorMaxLines: 2,
+                          errorStyle: GoogleFonts.inter(
+                            fontSize: 12,
+                            height: 1.3,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.primaryRed,
+                          ),
                           prefixIcon: const Icon(
                             Icons.person_rounded,
                             color: AppColors.primaryYellow,
@@ -396,6 +358,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         decoration: InputDecoration(
                           hintText: lang.tr('mobileHint'),
                           errorText: _phoneServerError,
+                          errorMaxLines: 4,
+                          errorStyle: GoogleFonts.inter(
+                            fontSize: 12,
+                            height: 1.3,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.primaryRed,
+                          ),
                           prefixIcon: Container(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 10,
@@ -465,6 +434,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         textInputAction: TextInputAction.next,
                         decoration: InputDecoration(
                           hintText: lang.tr('emailHint'),
+                          errorMaxLines: 2,
+                          errorStyle: GoogleFonts.inter(
+                            fontSize: 12,
+                            height: 1.3,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.primaryRed,
+                          ),
                           prefixIcon: const Icon(
                             Icons.email_outlined,
                             color: AppColors.primaryYellow,
@@ -643,7 +619,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
                                     Text(
-                                      lang.tr('getOtpAndRegister'),
+                                      lang.tr('Register'),
                                       style: GoogleFonts.poppins(
                                         fontSize: 16,
                                         fontWeight: FontWeight.w800,

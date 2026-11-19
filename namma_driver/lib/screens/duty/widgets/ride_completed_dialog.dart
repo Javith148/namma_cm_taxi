@@ -18,8 +18,6 @@ class RideCompletedDialog extends StatefulWidget {
 }
 
 class _RideCompletedDialogState extends State<RideCompletedDialog> {
-  int _passengerRating = 5;
-
   @override
   Widget build(BuildContext context) {
     return Container(
@@ -37,20 +35,26 @@ class _RideCompletedDialogState extends State<RideCompletedDialog> {
       ),
       child: SafeArea(
         top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // Pull Handle
-            Center(
-              child: Container(
-                width: 44,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: AppColors.border,
-                  borderRadius: BorderRadius.circular(2),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.of(context).size.height * 0.88,
+          ),
+          child: SingleChildScrollView(
+            physics: const BouncingScrollPhysics(),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // Pull Handle
+                Center(
+                  child: Container(
+                    width: 44,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: AppColors.border,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
                 ),
-              ),
-            ),
 
             const SizedBox(height: 16),
 
@@ -117,21 +121,53 @@ class _RideCompletedDialogState extends State<RideCompletedDialog> {
                       color: AppColors.textPrimary,
                     ),
                   ),
-                  Container(
-                    margin: const EdgeInsets.only(top: 4, bottom: 12),
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: AppColors.yellowLight,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      'Payment: ${widget.ride.paymentMethod}',
-                      style: GoogleFonts.inter(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.secondaryRedDark,
-                      ),
-                    ),
+                  Builder(
+                    builder: (context) {
+                      final raw = widget.ride.paymentMethod.trim();
+                      final lower = raw.toLowerCase();
+                      String displayMethod;
+                      if (lower.contains('cash')) {
+                        displayMethod = 'Cash Payment';
+                      } else if (lower.contains('razorpay')) {
+                        displayMethod = 'Razorpay Paid';
+                      } else if (lower.contains('upi') || lower.contains('gpay') || lower.contains('phonepe') || lower.contains('online')) {
+                        displayMethod = 'Online / UPI';
+                      } else if (raw.isNotEmpty) {
+                        displayMethod = raw;
+                      } else {
+                        displayMethod = 'Cash Payment';
+                      }
+
+                      final isCash = displayMethod.toLowerCase().contains('cash');
+
+                      return Container(
+                        margin: const EdgeInsets.only(top: 6, bottom: 12),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: isCash ? const Color(0xFFDCFCE7) : AppColors.yellowLight,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              isCash ? Icons.payments_rounded : Icons.account_balance_wallet_rounded,
+                              size: 15,
+                              color: isCash ? const Color(0xFF15803D) : AppColors.secondaryRedDark,
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              'Payment: $displayMethod',
+                              style: GoogleFonts.inter(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: isCash ? const Color(0xFF15803D) : AppColors.secondaryRedDark,
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
                   ),
                   const Divider(),
                   _buildFareBreakdownRow('Base Fare', '₹50.00'),
@@ -150,38 +186,7 @@ class _RideCompletedDialogState extends State<RideCompletedDialog> {
               ),
             ),
 
-            const SizedBox(height: 18),
-
-            // Rate Passenger
-            Text(
-              'Rate ${widget.ride.passengerName}',
-              style: GoogleFonts.poppins(
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-                color: AppColors.textPrimary,
-              ),
-            ),
-            const SizedBox(height: 6),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: List.generate(5, (index) {
-                final starNum = index + 1;
-                return IconButton(
-                  icon: Icon(
-                    starNum <= _passengerRating
-                        ? Icons.star_rounded
-                        : Icons.star_border_rounded,
-                    color: Colors.amber,
-                    size: 32,
-                  ),
-                  onPressed: () {
-                    setState(() => _passengerRating = starNum);
-                  },
-                );
-              }),
-            ),
-
-            const SizedBox(height: 18),
+            const SizedBox(height: 22),
 
             // Collect & Return Button
             SizedBox(
@@ -209,21 +214,28 @@ class _RideCompletedDialogState extends State<RideCompletedDialog> {
           ],
         ),
       ),
-    );
-  }
+    ),
+  ),
+);
+}
 
   Widget _buildFareBreakdownRow(String label, String value, {bool highlightGreen = false}) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(
-          label,
-          style: GoogleFonts.inter(
-            fontSize: 12,
-            color: highlightGreen ? AppColors.success : AppColors.textSecondary,
-            fontWeight: highlightGreen ? FontWeight.w700 : FontWeight.normal,
+        Expanded(
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: GoogleFonts.inter(
+              fontSize: 12,
+              color: highlightGreen ? AppColors.success : AppColors.textSecondary,
+              fontWeight: highlightGreen ? FontWeight.w700 : FontWeight.normal,
+            ),
           ),
         ),
+        const SizedBox(width: 8),
         Text(
           value,
           style: GoogleFonts.inter(

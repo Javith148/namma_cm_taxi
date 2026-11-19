@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:provider/provider.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../models/ride_request_model.dart';
+import '../../../providers/language_provider.dart';
 
 class IncomingRideDialog extends StatelessWidget {
   final RideRequestModel ride;
@@ -20,6 +22,7 @@ class IncomingRideDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final progress = (countdown / 25.0).clamp(0.0, 1.0);
+    final lang = Provider.of<LanguageProvider>(context);
 
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
@@ -36,78 +39,93 @@ class IncomingRideDialog extends StatelessWidget {
       ),
       child: SafeArea(
         top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // Pull Handle
-            Center(
-              child: Container(
-                width: 44,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: AppColors.border,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-            ),
-
-            const SizedBox(height: 12),
-
-            // Top Header with 15s Countdown Ring & Fare
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.of(context).size.height * 0.88,
+          ),
+          child: SingleChildScrollView(
+            physics: const BouncingScrollPhysics(),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Row(
-                  children: [
-                    Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        SizedBox(
-                          width: 46,
-                          height: 46,
-                          child: CircularProgressIndicator(
-                            value: progress,
-                            strokeWidth: 4.5,
-                            valueColor: const AlwaysStoppedAnimation<Color>(
-                              AppColors.secondaryRed,
-                            ),
-                            backgroundColor: AppColors.border,
-                          ),
-                        ),
-                        Text(
-                          '${countdown}s',
-                          style: GoogleFonts.poppins(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.secondaryRed,
-                          ),
-                        ),
-                      ],
+                // Pull Handle
+                Center(
+                  child: Container(
+                    width: 44,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: AppColors.border,
+                      borderRadius: BorderRadius.circular(2),
                     ),
-                    const SizedBox(width: 12),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'NEW RIDE REQUEST!',
-                          style: GoogleFonts.poppins(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.textPrimary,
-                          ),
-                        ),
-                        Text(
-                          'New Ride Available',
-                          style: GoogleFonts.inter(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.secondaryRedDark,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
+                  ),
                 ),
+
+                const SizedBox(height: 12),
+
+                // Top Header with 15s Countdown Ring & Fare
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(
+                      child: Row(
+                        children: [
+                          Stack(
+                            alignment: Alignment.center,
+                            children: [
+                              SizedBox(
+                                width: 46,
+                                height: 46,
+                                child: CircularProgressIndicator(
+                                  value: progress,
+                                  strokeWidth: 4.5,
+                                  valueColor: const AlwaysStoppedAnimation<Color>(
+                                    AppColors.secondaryRed,
+                                  ),
+                                  backgroundColor: AppColors.border,
+                                ),
+                              ),
+                              Text(
+                                '${countdown}s',
+                                style: GoogleFonts.poppins(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.secondaryRed,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  lang.tr('newRideRequest'),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: GoogleFonts.poppins(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.textPrimary,
+                                  ),
+                                ),
+                                Text(
+                                  lang.isTamil ? 'புதிய சவாரி வந்துள்ளது' : 'New Ride Available',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: GoogleFonts.inter(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.secondaryRedDark,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
 
                 // Fare Badge
                 Container(
@@ -117,26 +135,13 @@ class IncomingRideDialog extends StatelessWidget {
                     borderRadius: BorderRadius.circular(14),
                     border: Border.all(color: AppColors.primaryYellow, width: 1.5),
                   ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Text(
-                        '₹${ride.fare.toStringAsFixed(0)}',
-                        style: GoogleFonts.poppins(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.textPrimary,
-                        ),
-                      ),
-                      Text(
-                        ride.paymentMethod,
-                        style: GoogleFonts.inter(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                    ],
+                  child: Text(
+                    '₹${ride.fare.toStringAsFixed(0)}',
+                    style: GoogleFonts.poppins(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.textPrimary,
+                    ),
                   ),
                 ),
               ],
@@ -161,24 +166,13 @@ class IncomingRideDialog extends StatelessWidget {
                     children: [
                       Text(
                         ride.passengerName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: GoogleFonts.poppins(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
+                          fontSize: 19,
+                          fontWeight: FontWeight.w800,
                           color: AppColors.textPrimary,
                         ),
-                      ),
-                      Row(
-                        children: [
-                          const Icon(Icons.star_rounded, size: 15, color: Colors.amber),
-                          const SizedBox(width: 3),
-                          Text(
-                            '${ride.passengerRating} • ${ride.vehicleCategory}',
-                            style: GoogleFonts.inter(
-                              fontSize: 12,
-                              color: AppColors.textSecondary,
-                            ),
-                          ),
-                        ],
                       ),
                     ],
                   ),
@@ -294,29 +288,32 @@ class IncomingRideDialog extends StatelessWidget {
 
             const SizedBox(height: 20),
 
-            // Swipe Left to Accept Slider Drawer
-            _SwipeLeftToAcceptBar(onAccepted: onAccept),
+            // Swipe Left-to-Right to Accept Slider Drawer (Red and White)
+            _SwipeRightToAcceptBar(onAccepted: onAccept),
 
-            const SizedBox(height: 10),
+            const SizedBox(height: 12),
 
-            // Decline Button
+            // Reject Booking Button (White background, black border, black text)
             SizedBox(
               width: double.infinity,
-              height: 44,
-              child: TextButton.icon(
-                style: TextButton.styleFrom(
-                  foregroundColor: AppColors.secondaryRed,
+              height: 48,
+              child: OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  backgroundColor: Colors.white,
+                  foregroundColor: Colors.black,
+                  side: const BorderSide(color: Colors.black, width: 1.5),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(14),
                   ),
                 ),
                 onPressed: onDecline,
-                icon: const Icon(Icons.close_rounded, size: 18),
+                icon: const Icon(Icons.close_rounded, size: 20, color: Colors.black),
                 label: Text(
-                  'Decline Request',
+                  lang.tr('rejectBooking'),
                   style: GoogleFonts.poppins(
-                    fontSize: 13.5,
+                    fontSize: 14,
                     fontWeight: FontWeight.w700,
+                    color: Colors.black,
                   ),
                 ),
               ),
@@ -324,20 +321,22 @@ class IncomingRideDialog extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
+    ),
+  ),
+);
+}
 }
 
-class _SwipeLeftToAcceptBar extends StatefulWidget {
+class _SwipeRightToAcceptBar extends StatefulWidget {
   final VoidCallback onAccepted;
-  const _SwipeLeftToAcceptBar({required this.onAccepted});
+  const _SwipeRightToAcceptBar({required this.onAccepted});
 
   @override
-  State<_SwipeLeftToAcceptBar> createState() => _SwipeLeftToAcceptBarState();
+  State<_SwipeRightToAcceptBar> createState() => _SwipeRightToAcceptBarState();
 }
 
-class _SwipeLeftToAcceptBarState extends State<_SwipeLeftToAcceptBar> {
-  double _dragPercent = 0.0; // 0.0 = at right start, 1.0 = swiped all the way left
+class _SwipeRightToAcceptBarState extends State<_SwipeRightToAcceptBar> {
+  double _dragPercent = 0.0; // 0.0 = at left start, 1.0 = swiped all the way right
   bool _triggered = false;
 
   @override
@@ -348,59 +347,61 @@ class _SwipeLeftToAcceptBarState extends State<_SwipeLeftToAcceptBar> {
         const knobSize = 52.0;
         const padding = 4.0;
         final maxTravel = (totalWidth - knobSize - padding * 2).clamp(1.0, 1000.0);
-        final rightOffset = padding + (_dragPercent * maxTravel);
+        final leftOffset = padding + (_dragPercent * maxTravel);
 
         return Container(
           height: 60,
           width: totalWidth,
           decoration: BoxDecoration(
             gradient: const LinearGradient(
-              colors: [Color(0xFF16A34A), Color(0xFF15803D)],
-              begin: Alignment.centerRight,
-              end: Alignment.centerLeft,
+              colors: [Color(0xFFDC2626), Color(0xFFB91C1C)],
+              begin: Alignment.centerLeft,
+              end: Alignment.centerRight,
             ),
             borderRadius: BorderRadius.circular(30),
             boxShadow: [
               BoxShadow(
-                color: const Color(0xFF16A34A).withValues(alpha: 0.35),
-                blurRadius: 12,
-                offset: const Offset(0, 4),
+                color: const Color(0xFFDC2626).withOpacity(0.38),
+                blurRadius: 14,
+                offset: const Offset(0, 5),
               ),
             ],
           ),
           child: Stack(
             alignment: Alignment.center,
             children: [
-              // Center Label
+              // Center Label (White)
               Opacity(
                 opacity: (1.0 - _dragPercent * 1.4).clamp(0.0, 1.0),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    const Icon(Icons.keyboard_double_arrow_left_rounded,
-                        color: Colors.white, size: 22),
-                    const SizedBox(width: 6),
                     Text(
-                      'Swipe Left to Accept Ride',
+                      Provider.of<LanguageProvider>(context).tr('swipeRightToAccept'),
                       style: GoogleFonts.poppins(
-                        fontSize: 15,
+                        fontSize: 14.5,
                         fontWeight: FontWeight.w700,
                         color: Colors.white,
                       ),
+                    ),
+                    const SizedBox(width: 6),
+                    const Icon(
+                      Icons.keyboard_double_arrow_right_rounded,
+                      color: Colors.white,
+                      size: 24,
                     ),
                   ],
                 ),
               ),
 
-              // Draggable Knob starting on Right, sliding Left
+              // Draggable Knob starting on Left, sliding Right (White knob with Red arrow)
               Positioned(
-                right: rightOffset,
+                left: leftOffset,
                 child: GestureDetector(
                   onHorizontalDragUpdate: (details) {
                     if (_triggered) return;
                     setState(() {
-                      // Dragging left gives negative delta.dx
-                      _dragPercent = (_dragPercent - (details.delta.dx / maxTravel))
+                      _dragPercent = (_dragPercent + (details.delta.dx / maxTravel))
                           .clamp(0.0, 1.0);
                     });
                   },
@@ -422,7 +423,7 @@ class _SwipeLeftToAcceptBarState extends State<_SwipeLeftToAcceptBar> {
                     width: knobSize,
                     height: knobSize,
                     decoration: const BoxDecoration(
-                      color: AppColors.primaryYellow,
+                      color: Colors.white,
                       shape: BoxShape.circle,
                       boxShadow: [
                         BoxShadow(
@@ -433,8 +434,8 @@ class _SwipeLeftToAcceptBarState extends State<_SwipeLeftToAcceptBar> {
                       ],
                     ),
                     child: const Icon(
-                      Icons.arrow_back_rounded,
-                      color: Colors.black,
+                      Icons.arrow_forward_rounded,
+                      color: Color(0xFFDC2626),
                       size: 26,
                     ),
                   ),

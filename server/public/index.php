@@ -1,5 +1,9 @@
 <?php
 
+// Increase execution time limit for ngrok tunneling & API requests
+@set_time_limit(120);
+@ini_set('max_execution_time', '120');
+
 use Illuminate\Foundation\Application;
 use Illuminate\Http\Request;
 

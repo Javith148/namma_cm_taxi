@@ -66,6 +66,10 @@ class RazorpayService {
     String? vehicleName,
   }) {
     final int amountInPaise = (amountInRupees * 100).round();
+    final cleanPhone = customerPhone.replaceAll(RegExp(r'\D'), '');
+    final formattedPhone = cleanPhone.length >= 10
+        ? cleanPhone.substring(cleanPhone.length - 10)
+        : '9840123456';
 
     final options = {
       'key': razorpayKeyId,
@@ -75,15 +79,12 @@ class RazorpayService {
       'retry': {'enabled': true, 'max_count': 3},
       'send_sms_hash': true,
       'prefill': {
-        'contact': customerPhone.isNotEmpty ? customerPhone : '9840123456',
+        'contact': formattedPhone,
         'email': customerEmail ?? 'rider@nammataxi.com',
         'name': customerName.isNotEmpty ? customerName : 'Namma Taxi Rider',
       },
       'theme': {
-        'color': '#FFB300', // Iconic Namma Taxi Yellow
-      },
-      'external': {
-        'wallets': ['paytm', 'phonepe', 'gpay'],
+        'color': '#F59E0B',
       },
     };
 

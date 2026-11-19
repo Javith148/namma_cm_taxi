@@ -8,6 +8,7 @@ class VehicleModel {
   final double basePrice;
   final int etaMinutes;
   final IconData icon;
+  final String? imageAsset;
   final String description;
   final bool isPopular;
 
@@ -19,6 +20,7 @@ class VehicleModel {
     required this.basePrice,
     required this.etaMinutes,
     required this.icon,
+    this.imageAsset,
     required this.description,
     this.isPopular = false,
   });
@@ -32,6 +34,7 @@ class VehicleModel {
       basePrice: 55.0,
       etaMinutes: 2,
       icon: Icons.electric_rickshaw,
+      imageAsset: 'assets/vehicles/auto_3d.png',
       description: 'Quick & affordable city rides with meter guarantee',
       isPopular: true,
     ),
@@ -43,6 +46,7 @@ class VehicleModel {
       basePrice: 110.0,
       etaMinutes: 4,
       icon: Icons.directions_car,
+      imageAsset: 'assets/vehicles/mini_cab_3d.png',
       description: 'AC hatchbacks for everyday comfortable travel',
       isPopular: true,
     ),
@@ -54,6 +58,7 @@ class VehicleModel {
       basePrice: 165.0,
       etaMinutes: 5,
       icon: Icons.local_taxi,
+      imageAsset: 'assets/vehicles/prime_sedan_3d.png',
       description: 'Spacious sedans with top-rated drivers and boot space',
     ),
     const VehicleModel(
@@ -64,6 +69,7 @@ class VehicleModel {
       basePrice: 240.0,
       etaMinutes: 7,
       icon: Icons.airport_shuttle,
+      imageAsset: 'assets/vehicles/suv_xl_3d.png',
       description: 'Extra luggage and legroom for group outings',
     ),
   ];

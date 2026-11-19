@@ -47,6 +47,11 @@ class _PendingApprovalScreenState extends State<PendingApprovalScreen> {
     try {
       final auth = Provider.of<AuthProvider>(context, listen: false);
       await auth.refreshApprovalStatus();
+      if (!mounted) return;
+      if (auth.isAccountDeleted || !auth.isLoggedIn) {
+        _pollTimer?.cancel();
+        return;
+      }
       if (auth.isApproved && mounted && !_hasNavigated) {
         _navigateToHome();
       }

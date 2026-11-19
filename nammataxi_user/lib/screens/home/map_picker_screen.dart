@@ -12,6 +12,21 @@ import '../../core/constants/app_colors.dart';
 import '../../core/services/location_service.dart';
 import '../../providers/ride_provider.dart';
 
+class MapPickerResult {
+  final String address;
+  final double latitude;
+  final double longitude;
+
+  const MapPickerResult({
+    required this.address,
+    required this.latitude,
+    required this.longitude,
+  });
+
+  @override
+  String toString() => address;
+}
+
 class MapPickerScreen extends StatefulWidget {
   final String? initialAddress;
   final dynamic initialLatLng;
@@ -77,9 +92,26 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
 
   Future<void> _resolveCurrentOrInitialPosition() async {
     try {
+      if (widget.initialLatLng != null) {
+        final parsed = _parseLatLng(widget.initialLatLng);
+        if (parsed != null) {
+          setState(() {
+            _cameraTarget = parsed;
+          });
+          _mapController.move(_cameraTarget, 16.5);
+          _reverseGeocodeTarget(_cameraTarget);
+          return;
+        }
+      }
       final pos = await Geolocator.getLastKnownPosition();
-      if (pos != null && widget.initialLatLng == null) {
+      if (pos != null) {
         final userTarget = ll.LatLng(pos.latitude, pos.longitude);
+        setState(() {
+          _cameraTarget = userTarget;
+        });
+        _mapController.move(_cameraTarget, 16.5);
+      } else if (LocationService.lastLatitude != null && LocationService.lastLongitude != null) {
+        final userTarget = ll.LatLng(LocationService.lastLatitude!, LocationService.lastLongitude!);
         setState(() {
           _cameraTarget = userTarget;
         });
@@ -710,7 +742,14 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
                                     lng: _cameraTarget.longitude,
                                   );
                                 }
-                                Navigator.pop(context, _pinnedAddress);
+                                Navigator.pop(
+                                  context,
+                                  MapPickerResult(
+                                    address: _pinnedAddress,
+                                    latitude: _cameraTarget.latitude,
+                                    longitude: _cameraTarget.longitude,
+                                  ),
+                                );
                               },
                         child: Row(
                           mainAxisAlignment: MainAxisAlignment.center,

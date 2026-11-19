@@ -6,16 +6,20 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:latlong2/latlong.dart' as ll;
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/constants/api_constants.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/localization/app_translations.dart';
 import '../../core/localization/language_selector_sheet.dart';
+import '../../core/services/api_service.dart';
 import '../../core/services/location_service.dart';
 import '../../core/services/notification_service.dart';
 import '../../core/services/storage_service.dart';
 import '../../models/location_item.dart';
 import '../../models/promo_banner.dart';
 import '../../models/rental_car_option.dart';
+import '../../models/ride_history_item.dart';
 import '../../models/saved_location.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/language_provider.dart';
@@ -45,13 +49,17 @@ class _HomeScreenState extends State<HomeScreen> {
   double? _workLat;
   double? _workLng;
 
+  List<Map<String, dynamic>> _adminBanners = [];
+
   @override
   void initState() {
     super.initState();
     _loadSavedHomeAndWork();
+    _fetchAdminBanners();
+    _currentPromoPage = 1000;
     _promoPageController = PageController(
       viewportFraction: 0.90,
-      initialPage: 0,
+      initialPage: 1000,
     );
     _startPromoAutoScroll();
 
@@ -161,8 +169,102 @@ class _HomeScreenState extends State<HomeScreen> {
           _workLng = workLng;
         });
       }
+
+      // Sync saved locations from MySQL database (Point 7)
+      try {
+        final auth = Provider.of<AuthProvider>(context, listen: false);
+        final phone = auth.displayPhone;
+        if (phone.isNotEmpty) {
+          final serverLocs = await ApiService.getSavedLocations(phone);
+          for (final loc in serverLocs) {
+            final type = loc['type']?.toString().toLowerCase();
+            final addr = loc['address']?.toString();
+            final lat = loc['latitude'] != null ? double.tryParse(loc['latitude'].toString()) : null;
+            final lng = loc['longitude'] != null ? double.tryParse(loc['longitude'].toString()) : null;
+
+            if (type == 'home' && addr != null && addr.isNotEmpty) {
+              _homeAddress = addr;
+              _homeLat = lat;
+              _homeLng = lng;
+              await prefs.setString('user_saved_home_address', addr);
+              if (lat != null) await prefs.setDouble('user_saved_home_lat', lat);
+              if (lng != null) await prefs.setDouble('user_saved_home_lng', lng);
+            } else if (type == 'work' && addr != null && addr.isNotEmpty) {
+              _workAddress = addr;
+              _workLat = lat;
+              _workLng = lng;
+              await prefs.setString('user_saved_work_address', addr);
+              if (lat != null) await prefs.setDouble('user_saved_work_lat', lat);
+              if (lng != null) await prefs.setDouble('user_saved_work_lng', lng);
+            }
+          }
+          if (mounted) setState(() {});
+        }
+      } catch (dbErr) {
+        debugPrint('Note syncing saved locations from DB: $dbErr');
+      }
     } catch (e) {
       debugPrint('Error loading saved home/work: $e');
+    }
+  }
+
+  Future<void> _fetchAdminBanners() async {
+    try {
+      final banners = await ApiService.getActiveBanners();
+      if (mounted && banners.isNotEmpty) {
+        setState(() {
+          _adminBanners = banners;
+        });
+      }
+    } catch (e) {
+      debugPrint('Error fetching admin banners: $e');
+    }
+  }
+
+  String _resolveBannerImageUrl(String raw) {
+    if (raw.isEmpty) return '';
+    final serverBase = ApiConstants.serverUrl.replaceAll(RegExp(r'/+$'), '');
+
+    if (raw.startsWith('http://') || raw.startsWith('https://')) {
+      final uri = Uri.tryParse(raw);
+      if (uri != null) {
+        final host = uri.host.toLowerCase();
+        if (host == 'localhost' || host == '127.0.0.1' || host.contains('ngrok')) {
+          final cleanPath = uri.path.replaceAll(RegExp(r'^/+'), '');
+          return '$serverBase/$cleanPath';
+        }
+      }
+      return raw;
+    }
+
+    final path = raw.replaceAll(RegExp(r'^/+'), '');
+    return '$serverBase/$path';
+  }
+
+  Future<void> _openBannerLink(String? rawUrl) async {
+    if (rawUrl == null || rawUrl.trim().isEmpty) return;
+    final trimmed = rawUrl.trim();
+    try {
+      Uri? uri;
+      if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+        uri = Uri.tryParse(trimmed);
+      } else {
+        uri = Uri.tryParse('https://$trimmed');
+      }
+
+      if (uri != null) {
+        final canLaunch = await canLaunchUrl(uri);
+        if (canLaunch) {
+          await launchUrl(
+            uri,
+            mode: LaunchMode.externalApplication,
+          );
+        } else {
+          debugPrint('Cannot launch banner URL: $uri');
+        }
+      }
+    } catch (e) {
+      debugPrint('Error launching banner URL: $e');
     }
   }
 
@@ -316,7 +418,168 @@ class _HomeScreenState extends State<HomeScreen> {
 
                   const SizedBox(height: 18),
 
-                  // 1-Tap "Use Current Location" Button
+                  // 3 Easy Picker Options: Search Address | Pin on Map | Current Location (Points 4 & 5)
+                  Row(
+                    children: [
+                      // Option 1: Search Address
+                      Expanded(
+                        child: InkWell(
+                          onTap: () async {
+                            final result = await showModalBottomSheet<LocationSearchResult>(
+                              context: ctx,
+                              isScrollControlled: true,
+                              backgroundColor: Colors.transparent,
+                              builder: (_) => LocationSearchSheet(
+                                isPickup: false,
+                                currentCity: rideProvider.currentCity,
+                                userLat: rideProvider.currentLat,
+                                userLng: rideProvider.currentLng,
+                              ),
+                            );
+                            if (result != null && result.address.isNotEmpty) {
+                              if (result.address == '__PIN_ON_MAP__') {
+                                final mapResult = await Navigator.push<dynamic>(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => MapPickerScreen(
+                                      isPickup: false,
+                                      initialAddress: controller.text.isNotEmpty ? controller.text : null,
+                                      initialLatLng: (detectedLat != null && detectedLng != null)
+                                          ? ll.LatLng(detectedLat!, detectedLng!)
+                                          : (rideProvider.currentLat != null && rideProvider.currentLng != null
+                                              ? ll.LatLng(rideProvider.currentLat!, rideProvider.currentLng!)
+                                              : null),
+                                    ),
+                                  ),
+                                );
+                                if (mapResult != null) {
+                                  if (mapResult is MapPickerResult) {
+                                    controller.text = mapResult.address;
+                                    detectedLat = mapResult.latitude;
+                                    detectedLng = mapResult.longitude;
+                                  } else {
+                                    controller.text = mapResult.toString();
+                                    detectedLat = rideProvider.dropLat;
+                                    detectedLng = rideProvider.dropLng;
+                                  }
+                                  setSheetState(() {});
+                                }
+                              } else if (result.address == '__CURRENT_GPS__') {
+                                final curr = await LocationService.requestAndGetRealLocation(context);
+                                if (curr != null && curr.isNotEmpty) {
+                                  controller.text = curr;
+                                  detectedLat = LocationService.lastLatitude;
+                                  detectedLng = LocationService.lastLongitude;
+                                  setSheetState(() {});
+                                }
+                              } else {
+                                controller.text = result.address;
+                                detectedLat = result.latitude;
+                                detectedLng = result.longitude;
+                                setSheetState(() {});
+                              }
+                            }
+                          },
+                          borderRadius: BorderRadius.circular(14),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 8),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFEFF6FF),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(color: const Color(0xFFBFDBFE)),
+                            ),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                const Icon(Icons.search_rounded, size: 18, color: Color(0xFF2563EB)),
+                                const SizedBox(width: 6),
+                                Flexible(
+                                  child: Text(
+                                    lang.isTamil ? 'முகவரி தேடல்' : 'Search Address',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: GoogleFonts.inter(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: const Color(0xFF1D4ED8),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+
+                      const SizedBox(width: 8),
+
+                      // Option 2: Pin on Map
+                      Expanded(
+                        child: InkWell(
+                          onTap: () async {
+                            final mapResult = await Navigator.push<dynamic>(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => MapPickerScreen(
+                                  isPickup: false,
+                                  initialAddress: controller.text.isNotEmpty ? controller.text : null,
+                                  initialLatLng: (detectedLat != null && detectedLng != null)
+                                      ? ll.LatLng(detectedLat!, detectedLng!)
+                                      : (rideProvider.currentLat != null && rideProvider.currentLng != null
+                                          ? ll.LatLng(rideProvider.currentLat!, rideProvider.currentLng!)
+                                          : null),
+                                ),
+                              ),
+                            );
+                            if (mapResult != null) {
+                              if (mapResult is MapPickerResult) {
+                                controller.text = mapResult.address;
+                                detectedLat = mapResult.latitude;
+                                detectedLng = mapResult.longitude;
+                              } else {
+                                controller.text = mapResult.toString();
+                                detectedLat = rideProvider.dropLat;
+                                detectedLng = rideProvider.dropLng;
+                              }
+                              setSheetState(() {});
+                            }
+                          },
+                          borderRadius: BorderRadius.circular(14),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 8),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFFFBEB),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(color: const Color(0xFFFDE68A)),
+                            ),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                const Icon(Icons.pin_drop_rounded, size: 18, color: Color(0xFFD97706)),
+                                const SizedBox(width: 6),
+                                Flexible(
+                                  child: Text(
+                                    lang.isTamil ? 'வரைபடம்' : 'Pin on Map',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: GoogleFonts.inter(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: const Color(0xFFB45309),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+
+                  const SizedBox(height: 8),
+
+                  // Option 3: 1-Tap "Use Current Location" Button
                   InkWell(
                     onTap: isLocating
                         ? null
@@ -345,7 +608,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           },
                     borderRadius: BorderRadius.circular(14),
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
                       decoration: BoxDecoration(
                         color: const Color(0xFFF8FAFC),
                         borderRadius: BorderRadius.circular(14),
@@ -355,30 +618,30 @@ class _HomeScreenState extends State<HomeScreen> {
                         children: [
                           if (isLocating)
                             const SizedBox(
-                              width: 18,
-                              height: 18,
+                              width: 16,
+                              height: 16,
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
                           else
                             const Icon(
                               Icons.my_location_rounded,
-                              size: 18,
+                              size: 16,
                               color: Color(0xFFDC2626),
                             ),
-                          const SizedBox(width: 10),
+                          const SizedBox(width: 8),
                           Expanded(
                             child: Text(
                               isLocating
                                   ? (lang.isTamil ? 'இடம் கண்டறியப்படுகிறது...' : 'Detecting your location...')
                                   : (lang.isTamil ? 'தற்போதைய இருப்பிடத்தைப் பயன்படுத்து' : 'Use Current Location'),
                               style: GoogleFonts.inter(
-                                fontSize: 13,
+                                fontSize: 12.5,
                                 fontWeight: FontWeight.w700,
                                 color: const Color(0xFF0F172A),
                               ),
                             ),
                           ),
-                          const Icon(Icons.arrow_forward_ios_rounded, size: 13, color: Color(0xFF94A3B8)),
+                          const Icon(Icons.arrow_forward_ios_rounded, size: 12, color: Color(0xFF94A3B8)),
                         ],
                       ),
                     ),
@@ -442,6 +705,20 @@ class _HomeScreenState extends State<HomeScreen> {
                           return;
                         }
 
+                        // Auto geocode coordinates if user typed address manually
+                        if (detectedLat == null || detectedLng == null) {
+                          try {
+                            final places = await LocationService.searchPlacesRealtime(
+                              enteredAddress,
+                              city: rideProvider.currentCity,
+                            );
+                            if (places.isNotEmpty) {
+                              detectedLat = places.first.latitude;
+                              detectedLng = places.first.longitude;
+                            }
+                          } catch (_) {}
+                        }
+
                         final prefs = await SharedPreferences.getInstance();
                         final prefix = isHome ? 'user_saved_home' : 'user_saved_work';
                         await prefs.setString('${prefix}_address', enteredAddress);
@@ -462,6 +739,23 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                         );
 
+                        // Point 7: Store Home and Work location in MySQL Database
+                        try {
+                          final auth = Provider.of<AuthProvider>(context, listen: false);
+                          final phone = auth.displayPhone;
+                          if (phone.isNotEmpty) {
+                            ApiService.saveUserLocation(
+                              phone: phone,
+                              type: isHome ? 'home' : 'work',
+                              address: enteredAddress,
+                              latitude: detectedLat,
+                              longitude: detectedLng,
+                            );
+                          }
+                        } catch (e) {
+                          debugPrint('Error saving location to DB: $e');
+                        }
+
                         if (mounted) {
                           setState(() {
                             if (isHome) {
@@ -475,6 +769,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             }
                           });
 
+                          // Point 6: Immediately set as drop location
                           rideProvider.setDrop(
                             enteredAddress,
                             lat: detectedLat,
@@ -562,81 +857,10 @@ class _HomeScreenState extends State<HomeScreen> {
 
                         const SizedBox(height: 20),
 
-                        // 3. Available Vehicles Section Header
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    lang.isTamil ? 'சவாரியைத் தேர்ந்தெடுக்கவும்' : 'Choose Your Ride',
-                                    style: GoogleFonts.poppins(
-                                      fontSize: 18,
-                                      fontWeight: FontWeight.w800,
-                                      color: AppColors.textPrimary,
-                                      letterSpacing: 0.2,
-                                    ),
-                                  ),
-                                  Text(
-                                    lang.isTamil
-                                        ? 'குறைந்த கட்டணம் • உடனடி பிக்கப்'
-                                        : 'Affordable fares • Instant pickup',
-                                    style: GoogleFonts.inter(
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w500,
-                                      color: AppColors.textSecondary,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 5,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFFEF3C7),
-                                  borderRadius: BorderRadius.circular(20),
-                                  border: Border.all(color: const Color(0xFFFDE68A)),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    const Icon(
-                                      Icons.flash_on_rounded,
-                                      size: 15,
-                                      color: Color(0xFFD97706),
-                                    ),
-                                    const SizedBox(width: 3),
-                                    Text(
-                                      lang.isTamil ? 'உடனே வரும்' : 'Fast Pickup',
-                                      style: GoogleFonts.inter(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w700,
-                                        color: const Color(0xFFB45309),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-
-                        const SizedBox(height: 12),
-
-                        // 4. Vehicle Selection Cards
+                        // 3. Highlighted Choose Your Ride Section (Item 2)
                         _buildVehicleList(rideProvider),
 
                         const SizedBox(height: 18),
-
-                        // 4b. Dedicated Namma Car Rentals Card (Separate Option)
-                        _buildDedicatedRentalCard(context, rideProvider),
-
-                        const SizedBox(height: 22),
 
                         // 5. Special Promotions & Offers Carousel
                         _buildPromoBanners(context),
@@ -1184,7 +1408,20 @@ class _HomeScreenState extends State<HomeScreen> {
         'icon': Icons.train_rounded,
         'labelEn': 'Junction',
         'labelTa': 'ஜங்ஷன்',
-        'subEn': 'Railway',
+        'subEn': (() {
+          final lat = rideProvider.pickupLat ?? rideProvider.currentLat ?? LocationService.lastLatitude;
+          final lng = rideProvider.pickupLng ?? rideProvider.currentLng ?? LocationService.lastLongitude;
+          final j = LocationItem.getJunctionForLocation(
+            city: rideProvider.currentCity,
+            userLat: lat,
+            userLng: lng,
+          );
+          return j.title
+              .replaceAll(' Railway Station', '')
+              .replaceAll(' Junction', '')
+              .replaceAll(' (MGR Central)', '')
+              .trim();
+        })(),
         'subTa': 'ரயில் நிலையம்',
         'color': const Color(0xFFD97706),
         'bg': const Color(0xFFFFFBEB),
@@ -1195,7 +1432,18 @@ class _HomeScreenState extends State<HomeScreen> {
         'icon': Icons.flight_takeoff_rounded,
         'labelEn': 'Airport',
         'labelTa': 'விமானம்',
-        'subEn': 'Airport',
+        'subEn': (() {
+          final lat = rideProvider.pickupLat ?? rideProvider.currentLat ?? LocationService.lastLatitude;
+          final lng = rideProvider.pickupLng ?? rideProvider.currentLng ?? LocationService.lastLongitude;
+          final a = LocationItem.getAirportForLocation(
+            city: rideProvider.currentCity,
+            userLat: lat,
+            userLng: lng,
+          );
+          return a.title.contains('(')
+              ? a.title.split('(')[1].replaceAll(')', '').trim()
+              : a.title.replaceAll(' International Airport', '').trim();
+        })(),
         'subTa': 'ஏர்போர்ட்',
         'color': const Color(0xFFDC2626),
         'bg': const Color(0xFFFEF2F2),
@@ -1277,8 +1525,8 @@ class _HomeScreenState extends State<HomeScreen> {
                         );
                       }
                     } else if (key == 'junction') {
-                      final lat = rideProvider.pickupLat ?? rideProvider.currentLat;
-                      final lng = rideProvider.pickupLng ?? rideProvider.currentLng;
+                      final lat = rideProvider.pickupLat ?? rideProvider.currentLat ?? LocationService.lastLatitude;
+                      final lng = rideProvider.pickupLng ?? rideProvider.currentLng ?? LocationService.lastLongitude;
                       final junction = LocationItem.getJunctionForLocation(
                         city: rideProvider.currentCity,
                         userLat: lat,
@@ -1298,8 +1546,8 @@ class _HomeScreenState extends State<HomeScreen> {
                             : 'Drop set to ${junction.title}',
                       );
                     } else if (key == 'airport') {
-                      final lat = rideProvider.pickupLat ?? rideProvider.currentLat;
-                      final lng = rideProvider.pickupLng ?? rideProvider.currentLng;
+                      final lat = rideProvider.pickupLat ?? rideProvider.currentLat ?? LocationService.lastLatitude;
+                      final lng = rideProvider.pickupLng ?? rideProvider.currentLng ?? LocationService.lastLongitude;
                       final airport = LocationItem.getAirportForLocation(
                         city: rideProvider.currentCity,
                         userLat: lat,
@@ -1405,230 +1653,380 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   // ---------------------------------------------------------------------------
-  // VEHICLE LIST: High Visual Impact ListView for 18-50 Ease of Use
+  // VEHICLE LIST: High Visual Impact & Fully Highlighted Container (Item 2 & 8)
   // ---------------------------------------------------------------------------
   Widget _buildVehicleList(RideProvider rideProvider) {
+    final lang = Provider.of<LanguageProvider>(context);
     final vehicles = rideProvider.vehicles;
+    final hasBothLocations = rideProvider.pickupLocation.trim().isNotEmpty &&
+        rideProvider.dropLocation.trim().isNotEmpty;
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: ListView.separated(
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        itemCount: vehicles.length,
-        separatorBuilder: (context, index) => const SizedBox(height: 10),
-        itemBuilder: (context, index) {
-          final lang = Provider.of<LanguageProvider>(context);
-          final vehicle = vehicles[index];
-          final isSelected =
-              rideProvider.hasSelectedVehicle &&
-              rideProvider.selectedVehicle.id == vehicle.id;
-          final fare = rideProvider.calculateFareForVehicle(vehicle.id).toInt();
-
-          final vehicleName =
-              lang.isTamil ? _getTamilVehicleName(vehicle.id) : vehicle.name;
-
-          return Material(
-            color: Colors.transparent,
-            child: InkWell(
-              onTap: () {
-                rideProvider.selectVehicle(vehicle);
-              },
-              borderRadius: BorderRadius.circular(20),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                decoration: BoxDecoration(
-                  color: isSelected ? const Color(0xFFFFFBEB) : Colors.white,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: isSelected
-                        ? const Color(0xFFF59E0B)
-                        : const Color(0xFFE2E8F0),
-                    width: isSelected ? 2 : 1,
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: isSelected
-                          ? const Color(0xFFF59E0B).withValues(alpha: 0.22)
-                          : Colors.black.withValues(alpha: 0.03),
-                      blurRadius: isSelected ? 10 : 4,
-                      offset: const Offset(0, 3),
-                    ),
-                  ],
-                ),
-                child: Row(
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 16),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [
+            Color(0xFFFFFBEB), // Soft Warm Amber Tint
+            Colors.white,
+          ],
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+        ),
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(
+          color: const Color(0xFFF59E0B), // Bold Glowing Amber Border (Item 2)
+          width: 2.4,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFFF59E0B).withValues(alpha: 0.20),
+            blurRadius: 18,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Section Header inside the highlighted container
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // 1. Large Vehicle Icon in Circular/Rounded Badge
-                    Container(
-                      width: 58,
-                      height: 58,
-                      decoration: BoxDecoration(
-                        color: isSelected
-                            ? const Color(0xFFFFD54F)
-                            : const Color(0xFFF1F5F9),
-                        borderRadius: BorderRadius.circular(16),
-                        boxShadow: isSelected
-                            ? [
-                                BoxShadow(
-                                  color: const Color(0xFFF59E0B).withValues(alpha: 0.30),
-                                  blurRadius: 6,
-                                  offset: const Offset(0, 2),
-                                ),
-                              ]
-                            : null,
-                      ),
-                      child: Center(
-                        child: Icon(
-                          vehicle.icon,
-                          size: 36,
-                          color: isSelected
-                              ? const Color(0xFF1E2022)
-                              : const Color(0xFF1E293B),
-                        ),
-                      ),
-                    ),
-
-                    const SizedBox(width: 14),
-
-                    // 2. Center Info: Name, Seating, ETA & Tag
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Text(
-                                vehicleName,
-                                style: GoogleFonts.poppins(
-                                  fontSize: 16,
-                                  fontWeight: isSelected ? FontWeight.w800 : FontWeight.w700,
-                                  color: AppColors.textPrimary,
-                                ),
-                              ),
-                              if (vehicle.tag.isNotEmpty) ...[
-                                const SizedBox(width: 6),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                                  decoration: BoxDecoration(
-                                    color: isSelected
-                                        ? const Color(0xFFFEF3C7)
-                                        : const Color(0xFFF1F5F9),
-                                    borderRadius: BorderRadius.circular(6),
-                                  ),
-                                  child: Text(
-                                    vehicle.tag,
-                                    style: GoogleFonts.inter(
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.w700,
-                                      color: isSelected
-                                          ? const Color(0xFFB45309)
-                                          : const Color(0xFF64748B),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
-                          const SizedBox(height: 3),
-                          Row(
-                            children: [
-                              // Seating Capacity
-                              Text(
-                                lang.isTamil
-                                    ? vehicle.capacity
-                                        .replaceAll('Seats', 'இருக்கைகள்')
-                                        .replaceAll('Seat', 'இருக்கை')
-                                    : vehicle.capacity,
-                                style: GoogleFonts.inter(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.textSecondary,
-                                ),
-                              ),
-                              const SizedBox(width: 6),
-                              Container(
-                                width: 3.5,
-                                height: 3.5,
-                                decoration: const BoxDecoration(
-                                  color: Color(0xFF94A3B8),
-                                  shape: BoxShape.circle,
-                                ),
-                              ),
-                              const SizedBox(width: 6),
-                              // Live ETA
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const Icon(
-                                    Icons.bolt_rounded,
-                                    size: 14,
-                                    color: Color(0xFF059669),
-                                  ),
-                                  Text(
-                                    '${vehicle.etaMinutes} ${lang.isTamil ? 'நிமிடம்' : 'mins'}',
-                                    style: GoogleFonts.inter(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w700,
-                                      color: const Color(0xFF059669),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 2),
-                          // Short Description
-                          Text(
-                            vehicle.description,
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            lang.isTamil ? 'சவாரியைத் தேர்ந்தெடுக்கவும்' : 'Choose Your Ride',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: GoogleFonts.inter(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w500,
-                              color: AppColors.textMuted,
+                            style: GoogleFonts.poppins(
+                              fontSize: 17.5,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.textPrimary,
+                              letterSpacing: 0.2,
                             ),
                           ),
-                        ],
-                      ),
-                    ),
-
-                    const SizedBox(width: 10),
-
-                    // 3. Right: Large Price & Checkmark/Radio
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Text(
-                          rideProvider.dropLocation.trim().isEmpty
-                              ? '₹${vehicle.basePrice.toInt()}+'
-                              : '₹$fare',
-                          style: GoogleFonts.poppins(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w900,
-                            color: isSelected
-                                ? const Color(0xFFDC2626)
-                                : const Color(0xFF047857),
-                          ),
                         ),
-                        const SizedBox(height: 6),
-                        Icon(
-                          isSelected
-                              ? Icons.check_circle_rounded
-                              : Icons.radio_button_unchecked_rounded,
-                          size: 22,
-                          color: isSelected
-                              ? const Color(0xFFD97706)
-                              : const Color(0xFFCBD5E1),
-                        ),
+                        const SizedBox(width: 6),
+                        const Text('🚖', style: TextStyle(fontSize: 16)),
                       ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      hasBothLocations
+                          ? (lang.isTamil
+                              ? 'நேரடி கட்டணக் கணக்கீடு • உடனடி பிக்கப்'
+                              : 'Route-calculated fares • Instant pickup')
+                          : (lang.isTamil
+                              ? 'பிக்கப் மற்றும் இலக்கு அமைத்தால் கட்டணம் தெரியும்'
+                              : 'Set pickup & drop to view exact fares'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.inter(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: hasBothLocations
+                            ? const Color(0xFF047857)
+                            : const Color(0xFFB45309),
+                      ),
                     ),
                   ],
                 ),
               ),
-            ),
-          );
-        },
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFEF3C7),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: const Color(0xFFFDE68A)),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.flash_on_rounded,
+                      size: 15,
+                      color: Color(0xFFD97706),
+                    ),
+                    const SizedBox(width: 3),
+                    Text(
+                      lang.isTamil ? 'உடனே வரும்' : 'Fast Pickup',
+                      style: GoogleFonts.inter(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: const Color(0xFFB45309),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 14),
+
+          // Vehicle List Cards
+          ListView.separated(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: vehicles.length,
+            separatorBuilder: (context, index) => const SizedBox(height: 10),
+            itemBuilder: (context, index) {
+              final vehicle = vehicles[index];
+              final isSelected =
+                  rideProvider.hasSelectedVehicle &&
+                  rideProvider.selectedVehicle.id == vehicle.id;
+              final fare = rideProvider.calculateFareForVehicle(vehicle.id).toInt();
+
+              final vehicleName =
+                  lang.isTamil ? _getTamilVehicleName(vehicle.id) : vehicle.name;
+
+              return Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  onTap: () {
+                    rideProvider.selectVehicle(vehicle);
+                  },
+                  borderRadius: BorderRadius.circular(18),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 200),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                    decoration: BoxDecoration(
+                      color: isSelected ? const Color(0xFFFFFBEB) : Colors.white,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(
+                        color: isSelected
+                            ? const Color(0xFFDC2626) // Highlight active ride
+                            : const Color(0xFFE2E8F0),
+                        width: isSelected ? 2.2 : 1,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: isSelected
+                              ? const Color(0xFFDC2626).withValues(alpha: 0.18)
+                              : Colors.black.withValues(alpha: 0.03),
+                          blurRadius: isSelected ? 10 : 3,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                    child: Row(
+                      children: [
+                        // Point 8: Vehicle Image instead of vehicle Icon
+                        Container(
+                          width: 58,
+                          height: 58,
+                          padding: const EdgeInsets.all(5),
+                          decoration: BoxDecoration(
+                            color: isSelected
+                                ? const Color(0xFFFEF3C7)
+                                : const Color(0xFFF1F5F9),
+                            borderRadius: BorderRadius.circular(16),
+                            boxShadow: isSelected
+                                ? [
+                                    BoxShadow(
+                                      color: const Color(0xFFF59E0B).withValues(alpha: 0.28),
+                                      blurRadius: 6,
+                                      offset: const Offset(0, 2),
+                                    ),
+                                  ]
+                                : null,
+                          ),
+                          child: Center(
+                            child: (vehicle.imageAsset != null && vehicle.imageAsset!.isNotEmpty)
+                                ? Image.asset(
+                                    vehicle.imageAsset!,
+                                    width: 48,
+                                    height: 48,
+                                    fit: BoxFit.contain,
+                                    errorBuilder: (_, __, ___) => Icon(
+                                      vehicle.icon,
+                                      size: 34,
+                                      color: isSelected
+                                          ? const Color(0xFF1E2022)
+                                          : const Color(0xFF1E293B),
+                                    ),
+                                  )
+                                : Icon(
+                                    vehicle.icon,
+                                    size: 34,
+                                    color: isSelected
+                                        ? const Color(0xFF1E2022)
+                                        : const Color(0xFF1E293B),
+                                  ),
+                          ),
+                        ),
+
+                        const SizedBox(width: 14),
+
+                        // Center Info: Name, Seating, ETA & Tag
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      vehicleName,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: GoogleFonts.poppins(
+                                        fontSize: 15.5,
+                                        fontWeight: isSelected ? FontWeight.w800 : FontWeight.w700,
+                                        color: AppColors.textPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                  if (vehicle.tag.isNotEmpty) ...[
+                                    const SizedBox(width: 6),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: isSelected
+                                            ? const Color(0xFFFEF3C7)
+                                            : const Color(0xFFF1F5F9),
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: Text(
+                                        vehicle.tag,
+                                        style: GoogleFonts.inter(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w700,
+                                          color: isSelected
+                                              ? const Color(0xFFB45309)
+                                              : const Color(0xFF64748B),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                              const SizedBox(height: 3),
+                              Row(
+                                children: [
+                                  // Seating Capacity
+                                  Text(
+                                    lang.isTamil
+                                        ? vehicle.capacity
+                                            .replaceAll('Seats', 'இருக்கைகள்')
+                                            .replaceAll('Seat', 'இருக்கை')
+                                        : vehicle.capacity,
+                                    style: GoogleFonts.inter(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppColors.textSecondary,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Container(
+                                    width: 3.5,
+                                    height: 3.5,
+                                    decoration: const BoxDecoration(
+                                      color: Color(0xFF94A3B8),
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  // Live ETA
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(
+                                        Icons.bolt_rounded,
+                                        size: 14,
+                                        color: Color(0xFF059669),
+                                      ),
+                                      Text(
+                                        '${vehicle.etaMinutes} ${lang.isTamil ? 'நிமிடம்' : 'mins'}',
+                                        style: GoogleFonts.inter(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                          color: const Color(0xFF059669),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 2),
+                              // Short Description
+                              Text(
+                                vehicle.description,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.inter(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w500,
+                                  color: AppColors.textMuted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+
+                        const SizedBox(width: 10),
+
+                        // Point 1: Price only shows when both pickup and drop are set!
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            if (hasBothLocations)
+                              Text(
+                                '₹$fare',
+                                style: GoogleFonts.poppins(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w900,
+                                  color: isSelected
+                                      ? const Color(0xFFDC2626)
+                                      : const Color(0xFF047857),
+                                ),
+                              )
+                            else
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFF1F5F9),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  lang.isTamil ? 'இலக்கு தேர்வு' : 'Set drop',
+                                  style: GoogleFonts.inter(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: const Color(0xFF94A3B8),
+                                  ),
+                                ),
+                              ),
+                            const SizedBox(height: 6),
+                            Icon(
+                              isSelected
+                                  ? Icons.check_circle_rounded
+                                  : Icons.radio_button_unchecked_rounded,
+                              size: 22,
+                              color: isSelected
+                                  ? const Color(0xFFDC2626)
+                                  : const Color(0xFFCBD5E1),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ],
       ),
     );
   }
@@ -1677,35 +2075,42 @@ class _HomeScreenState extends State<HomeScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFFEF3C7),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            Icons.stars_rounded,
-                            size: 14,
-                            color: Color(0xFFB45309),
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            lang.isTamil
-                                ? 'தனித்துவ சேவை • கார் வாடகை'
-                                : 'EXCLUSIVE • CHAUFFEURED CAR RENTAL',
-                            style: GoogleFonts.inter(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w800,
-                              color: const Color(0xFFB45309),
-                              letterSpacing: 0.3,
+                    Flexible(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFEF3C7),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.stars_rounded,
+                              size: 14,
+                              color: Color(0xFFB45309),
                             ),
-                          ),
-                        ],
+                            const SizedBox(width: 4),
+                            Flexible(
+                              child: Text(
+                                lang.isTamil
+                                    ? 'தனித்துவ சேவை • கார் வாடகை'
+                                    : 'EXCLUSIVE • CHAUFFEURED CAR RENTAL',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.inter(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: const Color(0xFFB45309),
+                                  letterSpacing: 0.3,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
+                    const SizedBox(width: 8),
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                       decoration: BoxDecoration(
@@ -1878,11 +2283,12 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   // ---------------------------------------------------------------------------
-  // PROMOTIONS & OFFERS CAROUSEL: Auto-scroll with Clear Discounts
+  // PROMOTIONS & OFFERS CAROUSEL: Dynamic Admin Banners (Point 1)
   // ---------------------------------------------------------------------------
   Widget _buildPromoBanners(BuildContext context) {
     final lang = Provider.of<LanguageProvider>(context);
-    final promos = PromoBanner.dummyPromos;
+    final hasAdminBanners = _adminBanners.isNotEmpty;
+    final totalCount = hasAdminBanners ? _adminBanners.length : PromoBanner.dummyPromos.length;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1901,14 +2307,14 @@ class _HomeScreenState extends State<HomeScreen> {
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: const Icon(
-                      Icons.percent_rounded,
+                      Icons.campaign_rounded,
                       size: 16,
                       color: Color(0xFFDC2626),
                     ),
                   ),
                   const SizedBox(width: 8),
                   Text(
-                    lang.isTamil ? 'சிறப்பு சலுகைகள்' : 'Offers & Savings',
+                    lang.isTamil ? 'விளம்பரங்கள்' : 'Promotions',
                     style: GoogleFonts.poppins(
                       fontSize: 16.5,
                       fontWeight: FontWeight.w800,
@@ -1917,21 +2323,6 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ],
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3.5),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFDC2626),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Text(
-                  lang.isTamil ? '3 சலுகைகள்' : '3 Active',
-                  style: GoogleFonts.inter(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w800,
-                    color: Colors.white,
-                  ),
-                ),
-              ),
             ],
           ),
         ),
@@ -1939,7 +2330,7 @@ class _HomeScreenState extends State<HomeScreen> {
         const SizedBox(height: 12),
 
         SizedBox(
-          height: 148,
+          height: 182,
           child: PageView.builder(
             controller: _promoPageController,
             physics: const BouncingScrollPhysics(),
@@ -1948,13 +2339,162 @@ class _HomeScreenState extends State<HomeScreen> {
                 _currentPromoPage = pageIndex;
               });
             },
+            // Continuous forward infinite loop in a line!
             itemBuilder: (context, index) {
+              // 1. Dynamic Admin Uploaded Banner
+              if (hasAdminBanners) {
+                final banner = _adminBanners[index % _adminBanners.length];
+                final name = banner['name']?.toString() ?? '';
+                final rawImg = banner['image_url']?.toString() ?? banner['image']?.toString() ?? '';
+                final imgUrl = _resolveBannerImageUrl(rawImg);
+                final link = banner['link']?.toString() ?? '';
+
+                return GestureDetector(
+                  onTap: () {
+                    if (link.trim().isNotEmpty) {
+                      _openBannerLink(link);
+                    }
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // Uploaded Image ONLY (No text overlay covering it)
+                        Expanded(
+                          child: Container(
+                            width: double.infinity,
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(18),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.08),
+                                  blurRadius: 10,
+                                  offset: const Offset(0, 3),
+                                ),
+                              ],
+                            ),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(18),
+                              child: Stack(
+                                fit: StackFit.expand,
+                                children: [
+                                  imgUrl.isNotEmpty
+                                      ? Image.network(
+                                          imgUrl,
+                                          width: double.infinity,
+                                          height: double.infinity,
+                                          fit: BoxFit.cover,
+                                          headers: const {'ngrok-skip-browser-warning': 'true'},
+                                          errorBuilder: (_, __, ___) => Container(
+                                            decoration: const BoxDecoration(
+                                              gradient: LinearGradient(
+                                                colors: [Color(0xFFDC2626), Color(0xFFF59E0B)],
+                                                begin: Alignment.topLeft,
+                                                end: Alignment.bottomRight,
+                                              ),
+                                            ),
+                                            child: Center(
+                                              child: Text(
+                                                name,
+                                                style: GoogleFonts.poppins(
+                                                  color: Colors.white,
+                                                  fontSize: 16,
+                                                  fontWeight: FontWeight.w800,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        )
+                                      : Container(
+                                          decoration: const BoxDecoration(
+                                            gradient: LinearGradient(
+                                              colors: [Color(0xFFDC2626), Color(0xFFF59E0B)],
+                                              begin: Alignment.topLeft,
+                                              end: Alignment.bottomRight,
+                                            ),
+                                          ),
+                                        ),
+
+                                  // Small click indicator badge if link is present
+                                  if (link.trim().isNotEmpty)
+                                    Positioned(
+                                      bottom: 8,
+                                      right: 8,
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3.5),
+                                        decoration: BoxDecoration(
+                                          color: Colors.black.withValues(alpha: 0.65),
+                                          borderRadius: BorderRadius.circular(10),
+                                        ),
+                                        child: const Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Text(
+                                              'Open',
+                                              style: TextStyle(
+                                                color: Colors.white,
+                                                fontSize: 10,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                            SizedBox(width: 3),
+                                            Icon(
+                                              Icons.open_in_new_rounded,
+                                              color: Colors.white,
+                                              size: 11,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+
+                        if (name.isNotEmpty) ...[
+                          const SizedBox(height: 7),
+                          // Banner Name Below the Image ("athu oda name killa athu oda name varanum")
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 4),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: GoogleFonts.poppins(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.textPrimary,
+                                    ),
+                                  ),
+                                ),
+                                if (link.trim().isNotEmpty)
+                                  const Padding(
+                                    padding: EdgeInsets.only(left: 4),
+                                    child: Icon(
+                                      Icons.arrow_forward_ios_rounded,
+                                      size: 11,
+                                      color: AppColors.textSecondary,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                );
+              }
+
+              // 2. Default Static Promos Fallback
+              final promos = PromoBanner.dummyPromos;
               final promo = promos[index % promos.length];
-              final discount = AppTranslations.getPromoDiscount(
-                promo.id,
-                lang.isTamil,
-                promo.discountText,
-              );
               final title = AppTranslations.getPromoTitle(
                 promo.id,
                 lang.isTamil,
@@ -1968,88 +2508,73 @@ class _HomeScreenState extends State<HomeScreen> {
 
               return Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 6),
-                child: Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [promo.primaryColor, const Color(0xFFFF9800)],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                    borderRadius: BorderRadius.circular(20),
-                    boxShadow: [
-                      BoxShadow(
-                        color: promo.primaryColor.withValues(alpha: 0.3),
-                        blurRadius: 12,
-                        offset: const Offset(0, 5),
-                      ),
-                    ],
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisAlignment: MainAxisAlignment.center,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Container(
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [promo.primaryColor, const Color(0xFFFF9800)],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                          ),
+                          borderRadius: BorderRadius.circular(20),
+                          boxShadow: [
+                            BoxShadow(
+                              color: promo.primaryColor.withValues(alpha: 0.25),
+                              blurRadius: 10,
+                              offset: const Offset(0, 4),
+                            ),
+                          ],
+                        ),
+                        child: Row(
                           children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 9,
-                                vertical: 3.5,
-                              ),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFDC2626),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
+                            Expanded(
                               child: Text(
-                                discount,
-                                style: GoogleFonts.poppins(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w800,
+                                description,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.inter(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
                                   color: Colors.white,
                                 ),
                               ),
                             ),
-                            const SizedBox(height: 6),
-                            Text(
-                              title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: GoogleFonts.poppins(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w800,
-                                color: AppColors.textPrimary,
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: const BoxDecoration(
+                                color: Colors.white,
+                                shape: BoxShape.circle,
                               ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              description,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: GoogleFonts.inter(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w500,
-                                color: const Color(0xFF1E2022),
+                              child: Icon(
+                                promo.icon,
+                                size: 26,
+                                color: const Color(0xFFDC2626),
                               ),
                             ),
                           ],
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: const BoxDecoration(
-                          color: Colors.white,
-                          shape: BoxShape.circle,
-                        ),
-                        child: Icon(
-                          promo.icon,
-                          size: 30,
-                          color: const Color(0xFFDC2626),
+                    ),
+                    const SizedBox(height: 7),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.poppins(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.textPrimary,
                         ),
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               );
             },
@@ -2058,25 +2583,26 @@ class _HomeScreenState extends State<HomeScreen> {
 
         const SizedBox(height: 8),
 
-        // Indicator Dots
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: List.generate(promos.length, (dotIndex) {
-            final isSelected = (_currentPromoPage % promos.length) == dotIndex;
-            return AnimatedContainer(
-              duration: const Duration(milliseconds: 250),
-              margin: const EdgeInsets.symmetric(horizontal: 3),
-              width: isSelected ? 18 : 6,
-              height: 6,
-              decoration: BoxDecoration(
-                color: isSelected
-                    ? const Color(0xFFDC2626)
-                    : const Color(0xFFCBD5E1),
-                borderRadius: BorderRadius.circular(3),
-              ),
-            );
-          }),
-        ),
+        // Indicator Dots (Loops with current page index)
+        if (totalCount > 1)
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: List.generate(totalCount, (dotIndex) {
+              final isSelected = (_currentPromoPage % totalCount) == dotIndex;
+              return AnimatedContainer(
+                duration: const Duration(milliseconds: 250),
+                margin: const EdgeInsets.symmetric(horizontal: 3),
+                width: isSelected ? 18 : 6,
+                height: 6,
+                decoration: BoxDecoration(
+                  color: isSelected
+                      ? const Color(0xFFDC2626)
+                      : const Color(0xFFCBD5E1),
+                  borderRadius: BorderRadius.circular(3),
+                ),
+              );
+            }),
+          ),
       ],
     );
   }
@@ -2116,14 +2642,19 @@ class _HomeScreenState extends State<HomeScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                '${lang.tr('popularHubsIn')} ${lang.trLocation(effectiveCity)}',
-                style: GoogleFonts.poppins(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.textPrimary,
+              Expanded(
+                child: Text(
+                  '${lang.tr('popularHubsIn')} ${lang.trLocation(effectiveCity)}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.poppins(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.textPrimary,
+                  ),
                 ),
               ),
+              const SizedBox(width: 8),
               Text(
                 lang.isTamil ? '1-தட்டல் பதிவு' : '1-Tap Select',
                 style: GoogleFonts.inter(
@@ -2147,76 +2678,81 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ],
             ),
-            child: ListView.separated(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: locations.length,
-              separatorBuilder: (_, _) => const Divider(
-                color: Color(0xFFF1F5F9),
-                height: 1,
-              ),
-              itemBuilder: (context, index) {
-                final loc = locations[index];
-                return ListTile(
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
-                  leading: Container(
-                    padding: const EdgeInsets.all(9),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF8FAFC),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Icon(
-                      loc.icon,
-                      color: const Color(0xFFDC2626),
-                      size: 22,
-                    ),
-                  ),
-                  title: Text(
-                    lang.trLocation(loc.title),
-                    style: GoogleFonts.poppins(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.textPrimary,
-                    ),
-                  ),
-                  subtitle: Text(
-                    lang.trLocation(loc.subtitle),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.inter(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w500,
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
-                  trailing: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF1F5F9),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      loc.distance,
-                      style: GoogleFonts.inter(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: const Color(0xFF047857),
+            child: Material(
+              color: Colors.transparent,
+              borderRadius: BorderRadius.circular(20),
+              clipBehavior: Clip.antiAlias,
+              child: ListView.separated(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: locations.length,
+                separatorBuilder: (_, _) => const Divider(
+                  color: Color(0xFFF1F5F9),
+                  height: 1,
+                ),
+                itemBuilder: (context, index) {
+                  final loc = locations[index];
+                  return ListTile(
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+                    leading: Container(
+                      padding: const EdgeInsets.all(9),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF8FAFC),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Icon(
+                        loc.icon,
+                        color: const Color(0xFFDC2626),
+                        size: 22,
                       ),
                     ),
-                  ),
-                  onTap: () {
-                    final subtitle = loc.subtitle.trim();
-                    final address = subtitle.isEmpty || subtitle == loc.title
-                        ? loc.title
-                        : '${loc.title}, $subtitle';
-                    rideProvider.setDrop(
-                      address,
-                      lat: loc.latitude,
-                      lng: loc.longitude,
-                    );
-                  },
-                );
-              },
+                    title: Text(
+                      lang.trLocation(loc.title),
+                      style: GoogleFonts.poppins(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                    subtitle: Text(
+                      lang.trLocation(loc.subtitle),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.inter(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w500,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                    trailing: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF1F5F9),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        loc.distance,
+                        style: GoogleFonts.inter(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: const Color(0xFF047857),
+                        ),
+                      ),
+                    ),
+                    onTap: () {
+                      final subtitle = loc.subtitle.trim();
+                      final address = subtitle.isEmpty || subtitle == loc.title
+                          ? loc.title
+                          : '${loc.title}, $subtitle';
+                      rideProvider.setDrop(
+                        address,
+                        lat: loc.latitude,
+                        lng: loc.longitude,
+                      );
+                    },
+                  );
+                },
+              ),
             ),
           ),
         ],
@@ -2231,6 +2767,11 @@ class _HomeScreenState extends State<HomeScreen> {
     BuildContext context,
     RideProvider rideProvider,
   ) {
+    // Point 3: Booking button MUST ONLY SHOW after a ride is chosen and drop location is set!
+    if (!rideProvider.hasSelectedVehicle || rideProvider.dropLocation.trim().isEmpty) {
+      return const SizedBox.shrink();
+    }
+
     final lang = Provider.of<LanguageProvider>(context);
     final vehicle = rideProvider.selectedVehicle;
     final fare = rideProvider.selectedVehicleFare.toInt();
@@ -2263,7 +2804,7 @@ class _HomeScreenState extends State<HomeScreen> {
             color: Colors.transparent,
             child: InkWell(
               borderRadius: BorderRadius.circular(30),
-              onTap: () {
+              onTap: () async {
                 // If drop location is missing, directly open the destination search!
                 if (!hasDrop) {
                   _showLocationSearchSheet(context, rideProvider);
@@ -2273,10 +2814,32 @@ class _HomeScreenState extends State<HomeScreen> {
                 if (!_validateVehicleSelection(context, rideProvider)) return;
 
                 final authProvider = Provider.of<AuthProvider>(context, listen: false);
-                rideProvider.startBooking(
+                final String rideOtp = '${math.Random().nextInt(8999) + 1000}';
+                rideProvider.setRideOtp(rideOtp);
+
+                // Start booking directly (Driver enters OTP upon pickup arrival)
+                final res = await rideProvider.startBooking(
                   userName: authProvider.displayName,
                   userPhone: authProvider.displayPhone,
                 );
+
+                if (!context.mounted) return;
+
+                if (res['status'] != true && (rideProvider.activeBookingId == null || rideProvider.activeBookingId!.isEmpty)) {
+                  final errorMsg = res['message'] ??
+                      (lang.isTamil
+                          ? 'சர்வரில் இணைக்க முடியவில்லை. இணையத்தை சரிபார்க்கவும்.'
+                          : 'Unable to connect to server. Please check connection.');
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(errorMsg.toString()),
+                      backgroundColor: const Color(0xFFDC2626),
+                      duration: const Duration(seconds: 4),
+                    ),
+                  );
+                  return;
+                }
+
                 Navigator.push(
                   context,
                   MaterialPageRoute(
@@ -2328,6 +2891,8 @@ class _HomeScreenState extends State<HomeScreen> {
                                     : (lang.isTamil
                                         ? 'உடனடி உறுதி • 1-தட்டல் பதிவு ➔'
                                         : 'Instant Confirm • 1-Tap Book ➔')),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: GoogleFonts.inter(
                               fontSize: 11.5,
                               fontWeight: FontWeight.w600,
@@ -2444,7 +3009,12 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _showCarRentalSheet(BuildContext context, RideProvider rideProvider) {
     final lang = Provider.of<LanguageProvider>(context, listen: false);
-    final rentalOptions = RentalCarOption.options;
+    final rentalOptions = RentalCarOption.options.map((opt) {
+      if (rideProvider.dbRentalDailyPrices.containsKey(opt.id)) {
+        return opt.copyWith(dailyPrice: rideProvider.dbRentalDailyPrices[opt.id]);
+      }
+      return opt;
+    }).toList();
 
     // Default to Prime Sedan (index 1) or first car
     RentalCarOption selectedCar = rentalOptions.length > 1
@@ -3046,39 +3616,69 @@ class _HomeScreenState extends State<HomeScreen> {
                       height: 54,
                       child: ElevatedButton(
                         onPressed: () {
-                          Navigator.pop(sheetContext);
-
                           final pickupAddr = pickupController.text.trim().isNotEmpty
                               ? pickupController.text.trim()
                               : (rideProvider.pickupLocation.trim().isNotEmpty
                                   ? rideProvider.pickupLocation.trim()
                                   : 'T. Nagar, Chennai');
 
+                          Navigator.pop(sheetContext);
+
+                          final auth = Provider.of<AuthProvider>(context, listen: false);
+                          final String generatedOtp = '${math.Random().nextInt(8999) + 1000}';
                           final bookingId = '#NTR-${math.Random().nextInt(89999) + 10000}';
 
-                          // Show local push notification banner
-                          NotificationService.instance.showPushBanner(
-                            title: lang.isTamil
-                                ? 'கார் வாடகை முன்பதிவு செய்யப்பட்டது! 🚗'
-                                : 'Car Rental Confirmed! 🚗',
-                            body: lang.isTamil
-                                ? 'ஓட்டுநர் ${selectedCar.driverName} (${selectedCar.vehicleNumber}) உங்கள் முன்பதிவிற்கு நியமிக்கப்பட்டுள்ளார்.'
-                                : 'Driver ${selectedCar.driverName} (${selectedCar.vehicleNumber}) assigned for your $carName.',
+                          // 1. Cache rental ride
+                          final rentalItem = RideHistoryItem(
+                            id: bookingId,
+                            rideOtp: generatedOtp,
+                            vehicleId: 'rental',
+                            vehicleName: 'Rental ${selectedCar.name}',
+                            vehicleNumber: selectedCar.vehicleNumber,
+                            driverName: selectedCar.driverName,
+                            pickupLocation: pickupAddr,
+                            dropLocation: '$days-Day Rental (${rideProvider.currentCity})',
+                            fare: totalFare,
+                            distanceKm: days * 100.0,
+                            paymentMethod: 'Online / UPI',
+                            completedAt: DateTime.now(),
+                            status: 'Completed',
                           );
+                          StorageService().saveCompletedRide(rentalItem);
 
-                          // DIRECTLY open Driver Details Screen - ZERO MAP!
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (context) => RentalBookingDetailsScreen(
-                                selectedCar: selectedCar,
-                                rentalDays: days,
-                                totalFare: totalFare,
-                                pickupAddress: pickupAddr,
-                                bookingId: bookingId,
+                          // 2. Persist to MySQL DB (namma_rides)
+                          ApiService.recordBooking({
+                            'booking_id': bookingId,
+                            'otp': generatedOtp,
+                            'user_name': auth.displayName,
+                            'user_phone': auth.displayPhone,
+                            'driver_name': selectedCar.driverName,
+                            'vehicle_number': selectedCar.vehicleNumber,
+                            'pickup_address': pickupAddr,
+                            'drop_address': '$days-Day Rental (${rideProvider.currentCity})',
+                            'vehicle_category': 'Rental ${selectedCar.name}',
+                            'vehicle_type_slug': 'rental',
+                            'fare_amount': totalFare,
+                            'distance_km': days * 100.0,
+                            'payment_method': 'Online / UPI',
+                            'payment_status': 'completed',
+                            'status': 'completed',
+                          });
+
+                          rideProvider.setRideOtp(generatedOtp);
+
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  lang.isTamil
+                                      ? 'வாடகை கார் முன்பதிவு செய்யப்பட்டது! OTP: $generatedOtp'
+                                      : 'Rental booked successfully! Share OTP: $generatedOtp with driver.',
+                                ),
+                                backgroundColor: const Color(0xFF059669),
                               ),
-                            ),
-                          );
+                            );
+                          }
                         },
                         style: ElevatedButton.styleFrom(
                           backgroundColor: const Color(0xFFDC2626),
@@ -3091,14 +3691,18 @@ class _HomeScreenState extends State<HomeScreen> {
                         child: Row(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            Text(
-                              lang.isTamil
-                                  ? '$carName முன்பதிவு செய் • ₹$totalFare'
-                                  : 'Book $carName • ₹$totalFare',
-                              style: GoogleFonts.poppins(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w800,
-                                color: Colors.white,
+                            Flexible(
+                              child: Text(
+                                lang.isTamil
+                                    ? '$carName முன்பதிவு செய் • ₹$totalFare'
+                                    : 'Book $carName • ₹$totalFare',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.poppins(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w800,
+                                  color: Colors.white,
+                                ),
                               ),
                             ),
                             const SizedBox(width: 8),
@@ -3176,15 +3780,34 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       );
       if (!mounted || mapResult == null) return;
-      if (mapResult is String) {
-        if (isPickup) {
-          _applyCityFromAddress(
-            rideProvider,
-            mapResult,
-            lat: rideProvider.pickupLat,
-            lng: rideProvider.pickupLng,
-          );
-        }
+      final String addressText = mapResult is MapPickerResult
+          ? mapResult.address
+          : mapResult.toString();
+      final double? chosenLat = mapResult is MapPickerResult
+          ? mapResult.latitude
+          : (isPickup ? rideProvider.pickupLat : rideProvider.dropLat);
+      final double? chosenLng = mapResult is MapPickerResult
+          ? mapResult.longitude
+          : (isPickup ? rideProvider.pickupLng : rideProvider.dropLng);
+
+      if (isPickup) {
+        rideProvider.setPickup(
+          addressText,
+          lat: chosenLat,
+          lng: chosenLng,
+        );
+        _applyCityFromAddress(
+          rideProvider,
+          addressText,
+          lat: chosenLat,
+          lng: chosenLng,
+        );
+      } else {
+        rideProvider.setDrop(
+          addressText,
+          lat: chosenLat,
+          lng: chosenLng,
+        );
       }
     } else if (result.address == '__CURRENT_GPS__') {
       _detectAndApplyLocation(rideProvider);

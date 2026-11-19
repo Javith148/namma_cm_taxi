@@ -19,9 +19,9 @@ class TripProvider with ChangeNotifier {
   bool _isAccepting = false;
   bool _isVerifyingOtp = false;
   String _otpError = '';
-  int _simulationRideIndex = 0;
   List<ll.LatLng> _routePoints = [];
   String? _lastNotifiedRideId;
+  bool _wasRideCancelledByPassenger = false;
 
   final List<TripModel> _tripsHistory = [];
 
@@ -33,6 +33,12 @@ class TripProvider with ChangeNotifier {
   String get otpError => _otpError;
   List<ll.LatLng> get routePoints => _routePoints;
   List<TripModel> get tripsHistory => _tripsHistory;
+  bool get wasRideCancelledByPassenger => _wasRideCancelledByPassenger;
+
+  void dismissCancelledByPassengerAlert() {
+    _wasRideCancelledByPassenger = false;
+    notifyListeners();
+  }
 
   /// Start polling backend every 2.5 seconds for matching rides within 5km
   void startIncomingPolling({
@@ -71,38 +77,52 @@ class TripProvider with ChangeNotifier {
     _isPollingRequestInFlight = true;
     try {
       final res = await _apiService.pollIncomingRide(phone: phoneGetter());
-      if (res != null && res['status'] == true) {
-        final hasRide = res['has_ride'] == true;
-        final rawData = res['data'];
+      if (res != null) {
+        if (res['account_deleted'] == true || res['account_status'] == 'deleted') {
+          stopIncomingPolling();
+          ApiService.handleAccountDeleted();
+          return;
+        }
+        if (res['status'] == true) {
+          final hasRide = res['has_ride'] == true;
+          final rawData = res['data'];
 
-        if (hasRide && rawData is Map) {
-          final parsed = RideRequestModel.fromJson(Map<String, dynamic>.from(rawData));
+          if (hasRide && rawData is Map) {
+            final parsed = RideRequestModel.fromJson(Map<String, dynamic>.from(rawData));
 
-          if (_currentRide == null) {
-            if (parsed.status == RideStatus.incoming) {
-              showIncomingRequest(parsed);
-            } else {
-              // Restore active ride if app restarted mid-trip
-              _currentRide = parsed;
-              notifyListeners();
-              final pos = driverPosGetter();
-              if (parsed.status == RideStatus.accepted) {
-                fetchOsrmRoute(pos, ll.LatLng(parsed.pickupLat, parsed.pickupLng));
+            if (_currentRide == null) {
+              if (parsed.status == RideStatus.incoming) {
+                showIncomingRequest(parsed);
               } else if (parsed.status == RideStatus.inProgress) {
+                // Only restore ongoing mid-trip ride if app crashed driving
+                _currentRide = parsed;
+                notifyListeners();
                 fetchOsrmRoute(
                   ll.LatLng(parsed.pickupLat, parsed.pickupLng),
                   ll.LatLng(parsed.dropLat, parsed.dropLng),
                 );
               }
+            } else {
+              // Live sync paymentMethod if passenger changed it
+              if (parsed.paymentMethod.isNotEmpty && parsed.paymentMethod != _currentRide!.paymentMethod) {
+                _currentRide = _currentRide!.copyWith(paymentMethod: parsed.paymentMethod);
+                notifyListeners();
+              }
             }
-          }
-        } else if (!hasRide && _currentRide != null && _currentRide!.status != RideStatus.completed) {
-          // If the user cancelled the ride while driver hadn't finished
-          if (_currentRide!.id.startsWith('BK-')) {
-            _countdownTimer?.cancel();
-            _currentRide = null;
-            _routePoints = [];
-            notifyListeners();
+          } else if (!hasRide && _currentRide != null && _currentRide!.status != RideStatus.completed) {
+            // If the user cancelled the ride while driver hadn't finished
+            if (_currentRide!.id.startsWith('BK-')) {
+              _countdownTimer?.cancel();
+              _currentRide = null;
+              _routePoints = [];
+              _wasRideCancelledByPassenger = true;
+              NotificationService.instance.showPushBanner(
+                id: 3002,
+                title: '⚠️ Ride Cancelled',
+                body: 'Passenger has cancelled this ride request.',
+              );
+              notifyListeners();
+            }
           }
         }
       }
@@ -142,16 +162,6 @@ class TripProvider with ChangeNotifier {
     });
   }
 
-  void triggerDemoIncomingRequest() {
-    final pool = RideRequestModel.sampleRidesPool;
-    final ride = pool[_simulationRideIndex % pool.length].copyWith(
-      timestamp: DateTime.now(),
-      status: RideStatus.incoming,
-    );
-    _simulationRideIndex++;
-    showIncomingRequest(ride);
-  }
-
   /// Driver Swiped Left to Accept -> Assigns in MySQL & Draws Route to User Pickup
   Future<bool> acceptRide({String? phone, ll.LatLng? driverPos}) async {
     if (_currentRide == null || _isAccepting) return false;
@@ -188,6 +198,13 @@ class TripProvider with ChangeNotifier {
     }
   }
 
+  void resetCurrentRide() {
+    _countdownTimer?.cancel();
+    _currentRide = null;
+    _routePoints = [];
+    notifyListeners();
+  }
+
   Future<void> declineRide({String? phone}) async {
     _countdownTimer?.cancel();
     final ride = _currentRide;
@@ -195,7 +212,7 @@ class TripProvider with ChangeNotifier {
     _routePoints = [];
     notifyListeners();
 
-    if (ride != null && ride.id.startsWith('BK-')) {
+    if (ride != null && ride.id.isNotEmpty) {
       await _apiService.declineRide(ride.id, phone: phone);
     }
   }
@@ -230,20 +247,11 @@ class TripProvider with ChangeNotifier {
 
     try {
       bool verified = false;
-      if (ride.id.startsWith('BK-')) {
-        final res = await _apiService.verifyRideOtp(ride.id, cleanOtp, phone: phone);
-        if (res['status'] == true) {
-          verified = true;
-        } else {
-          _otpError = (res['message'] ?? 'Invalid OTP. Please ask the passenger again.').toString();
-        }
+      final res = await _apiService.verifyRideOtp(ride.id, cleanOtp, phone: phone);
+      if (res['status'] == true) {
+        verified = true;
       } else {
-        // Fallback for local sample demo rides
-        if (cleanOtp == ride.otp || cleanOtp == '7392' || cleanOtp == '1234') {
-          verified = true;
-        } else {
-          _otpError = 'Invalid OTP. Please ask the passenger for the 4-digit code.';
-        }
+        _otpError = (res['message'] ?? 'Invalid OTP. Please ask the passenger again.').toString();
       }
 
       if (verified) {
@@ -267,12 +275,19 @@ class TripProvider with ChangeNotifier {
   }
 
   /// Complete Ride -> Updates Server DB & Adds to History
-  Future<void> completeRide({String? phone}) async {
+  Future<void> completeRide({String? phone, String? paymentMethod}) async {
     if (_currentRide == null) return;
-    final completed = _currentRide!;
+    var completed = _currentRide!;
+    if (paymentMethod != null && paymentMethod.isNotEmpty) {
+      completed = completed.copyWith(paymentMethod: paymentMethod);
+    }
 
     if (completed.id.startsWith('BK-')) {
-      await _apiService.completeRide(completed.id, phone: phone);
+      await _apiService.completeRide(
+        completed.id,
+        phone: phone,
+        paymentMethod: paymentMethod ?? completed.paymentMethod,
+      );
     }
 
     _currentRide = completed.copyWith(status: RideStatus.completed);
@@ -296,6 +311,13 @@ class TripProvider with ChangeNotifier {
       ),
     );
 
+    notifyListeners();
+  }
+
+  void clearTrips() {
+    _tripsHistory.clear();
+    _currentRide = null;
+    _routePoints = [];
     notifyListeners();
   }
 

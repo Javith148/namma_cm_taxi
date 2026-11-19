@@ -212,7 +212,7 @@ class NotificationService {
   /// Start background broadcast sync engine (Runs whenever device has internet on)
   void startBroadcastSyncEngine({required String appType}) {
     _broadcastSyncTimer?.cancel();
-    _broadcastSyncTimer = Timer.periodic(const Duration(seconds: 12), (_) {
+    _broadcastSyncTimer = Timer.periodic(const Duration(seconds: 4), (_) {
       _pollActiveBroadcasts(appType);
     });
     // Initial fetch

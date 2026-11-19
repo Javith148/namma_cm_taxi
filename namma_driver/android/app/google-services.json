@@ -9,6 +9,25 @@
       "client_info": {
         "mobilesdk_app_id": "1:301582221910:android:54aa89208c877d100031f7",
         "android_client_info": {
+          "package_name": "com.nammacmtaxi.namma_driver"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBm6aGXKRmgEBnTQhFu0gk53OeGI-uuTQo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:301582221910:android:54aa89208c877d100031f7",
+        "android_client_info": {
           "package_name": "com.example.nammataxi_user"
         }
       },

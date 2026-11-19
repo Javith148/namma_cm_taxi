@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/localization/language_selector_sheet.dart';
 import '../../core/services/api_service.dart';
+import '../../core/services/notification_service.dart';
 import '../../core/services/sim_verification_service.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/language_provider.dart';
@@ -59,8 +60,8 @@ class _LoginScreenState extends State<LoginScreen> {
         _isLoading = false;
         _loginErrorBanner = simResult.errorMessage ??
             (lang.isTamil
-                ? 'இந்த மொபைல் எண் ($phone) உங்கள் போனில் உள்ள சிம் கார்டுடன் பொருந்தவில்லை! உங்கள் போனில் உள்ள சிம் கார்டு எண்ணை மட்டுமே பயன்படுத்த முடியும்.'
-                : 'The entered mobile number ($phone) does not match the SIM card on this device.');
+                ? 'உள்ளிட்ட மொபைல் எண் உங்கள் போனில் உள்ள சிம் கார்டுடன் பொருந்தவில்லை! உங்கள் போனில் உள்ள சிம் கார்டு எண்ணை மட்டுமே பயன்படுத்த முடியும்.'
+                : 'The entered mobile number does not match the SIM card on this device.');
       });
       HapticFeedback.vibrate();
       return; // ⛔ Stop navigation, SIM verification failed!
@@ -119,30 +120,15 @@ class _LoginScreenState extends State<LoginScreen> {
 
     if (!mounted) return;
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Row(
-          children: [
-            const Icon(Icons.verified_user_rounded, color: Colors.black),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                lang.isTamil
-                    ? 'சிம் சரிபார்க்கப்பட்டது! வணக்கம், $registeredName!'
-                    : 'SIM Verified! Welcome, $registeredName!',
-                style: GoogleFonts.inter(
-                  fontWeight: FontWeight.w700,
-                  color: Colors.black,
-                ),
-              ),
-            ),
-          ],
-        ),
-        backgroundColor: AppColors.primaryYellow,
-        duration: const Duration(seconds: 2),
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-      ),
+    // 🔔 Trigger Login Successful Heads-Up Push Notification (No SnackBar)
+    NotificationService.instance.showPushBanner(
+      id: 1005,
+      title: lang.isTamil ? '🚕 உள்நுழைவு வெற்றிகரமாக முடிந்தது!' : '🚕 Login Successful!',
+      body: lang.isTamil
+          ? 'வணக்கம், $registeredName! நம்ம CM Taxi-க்கு உங்களை அன்புடன் வரவேற்கிறோம்.'
+          : 'Welcome, $registeredName! You have logged in successfully to Namma CM Taxi.',
+      summaryText: 'Login',
+      payload: 'LOGIN_SUCCESS',
     );
 
     // Directly navigate to HomePage (MainLayoutScreen)
@@ -186,38 +172,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     alignment: Alignment.topRight,
                     child: LanguageSelectorButton(),
                   ),
-                  const SizedBox(height: 8),
-
-                  // Namma Taxi Circular Badge
-                  Container(
-                    width: 86,
-                    height: 86,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: AppColors.white,
-                      border: Border.all(
-                        color: AppColors.secondaryRed,
-                        width: 3,
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.15),
-                          blurRadius: 12,
-                          offset: const Offset(0, 4),
-                        ),
-                      ],
-                    ),
-                    child: ClipOval(
-                      child: Image.asset(
-                        'assets/images/app_logo.png',
-                        fit: BoxFit.cover,
-                        width: 86,
-                        height: 86,
-                      ),
-                    ),
-                  ),
-
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 12),
 
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
@@ -426,6 +381,13 @@ class _LoginScreenState extends State<LoginScreen> {
                         },
                         decoration: InputDecoration(
                           hintText: lang.tr('mobileHint'),
+                          errorMaxLines: 3,
+                          errorStyle: GoogleFonts.inter(
+                            fontSize: 12,
+                            height: 1.3,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.primaryRed,
+                          ),
                           prefixIcon: Container(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 10,
@@ -501,7 +463,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
                                     Text(
-                                      lang.tr('getOtpAndLogin'),
+                                      lang.isTamil ? 'உள்நுழைக' : 'Login',
                                       style: GoogleFonts.poppins(
                                         fontSize: 16,
                                         fontWeight: FontWeight.w800,
